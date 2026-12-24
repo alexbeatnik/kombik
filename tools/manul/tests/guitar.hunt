@@ -1,0 +1,32 @@
+@title: гітара
+@context: Новачок вмикає гітару з інтерфейсу, вибирає звук, крутить педаль і повертає як було.
+@tags: smoke
+@import: * from '../lib/env.hunt'
+
+STEP 1: Увімкнути гітару
+    USE Тестова гітара.Fresh
+    VERIFY that 'Кришталь' is present
+    CLICK the 'Увімкнути гітару' button
+    WAIT FOR 'Вимкнути гітару' to be visible
+    USE Тестова гітара.Strum
+
+STEP 2: Вибрати інший звук
+    CLICK the 'Техаський блюз' button
+    VERIFY that 'Педаль штовхає чистий підсилювач' is present
+    VERIFY that 'Повернути як було' is NOT present
+
+STEP 3: Вимкнути педаль і повернути
+    UNCHECK the checkbox for 'Перевантаження'
+    VERIFY that 'Повернути як було' is present
+    CLICK the 'Повернути як було' button
+    VERIFY that 'Повернути як було' is NOT present
+
+STEP 4: Зберегти свій звук
+    CLICK the 'Дисторшн' radio button
+    CLICK the 'Зберегти як свій' button
+    FILL 'Назва мого звуку' field with 'Мій перший'
+    CLICK the 'Зберегти' button
+    VERIFY that 'Твій власний звук.' is present
+    VERIFY that 'Мої звуки' is present
+
+DONE.

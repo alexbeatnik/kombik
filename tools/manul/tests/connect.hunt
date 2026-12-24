@@ -1,0 +1,26 @@
+@title: підключення
+@context: Екран пояснює, куди вмикати гітару, а копію для іншої програми пропонує лише тоді, коли є віртуальний кабель.
+@tags: regression
+@import: * from '../lib/env.hunt'
+
+STEP 1: Без кабелю
+    USE Тестова гітара.Fresh
+    CLICK the 'Підключення' button
+    VERIFY that 'Віртуальний кабель — це безкоштовний драйвер' is present
+    VERIFY that 'Сайт BlackHole' is present
+
+STEP 2: Кабель є
+    CLICK the 'Поставити кабель' button
+    WAIT FOR 'Віртуальний кабель є' to be visible
+    VERIFY that 'Сайт BlackHole' is NOT present
+    SELECT 'BlackHole 2ch (Virtual)' from the 'Копія для програми запису' dropdown
+    WAIT FOR 'Туди йде сама гітара' to be visible
+
+STEP 3: Рівень
+    CLICK the 'Увімкнути гітару' button
+    WAIT FOR 'Вимкнути гітару' to be visible
+    VERIFY that 'Затримка близько' is present
+    CLICK the 'Ударити по струнах' button
+    WAIT FOR 'Добре.' to be visible
+
+DONE.

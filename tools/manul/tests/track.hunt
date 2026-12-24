@@ -1,0 +1,52 @@
+@title: трек
+@context: Новачок ставить ритм, записує лінію, зациклює її, пише поверх другу й зводить усе в один файл.
+@tags: smoke
+@import: * from '../lib/env.hunt'
+
+STEP 1: Барабани
+    USE Тестова гітара.Fresh
+    CLICK the 'Трек' button
+    VERIFY that 'Ліній ще немає' is present
+    SELECT 'Панк' from the 'Ритм' dropdown
+    VERIFY that 'Швидко й прямо.' is present
+    CLICK the 'Послухати барабани' button
+    WAIT FOR 'Вихід: звучить' to be visible
+    CLICK the 'Зупинити барабани' button
+    WAIT FOR 'Вихід: тиша' to be visible
+
+STEP 2: Перша лінія
+    CLICK the 'Увімкнути гітару' button
+    WAIT FOR 'Вимкнути гітару' to be visible
+    CLICK the 'Записати лінію' button
+    WAIT FOR 'Приготуйся' to be visible
+    WAIT FOR 'Грай!' to be visible
+    USE Тестова гітара.Strum
+    WAIT FOR '0:02' to be visible
+    CLICK the 'Зупинити запис' button
+    WAIT FOR 'Зациклити' to be visible
+    VERIFY that 'Лінії вже зіграно в цьому темпі' is present
+
+STEP 3: Зациклити й записати поверх
+    CLICK the 'Зациклити лінію «Кришталь»' button
+    VERIFY that 'Коли зупиню' is present
+    CLICK the 'Записати лінію' button
+    WAIT FOR 'Грай!' to be visible
+    USE Тестова гітара.Strum
+    WAIT FOR '0:02' to be visible
+    CLICK the 'Зупинити запис' button
+    WAIT FOR 'Кришталь 2' to be visible
+
+STEP 4: Звести
+    CLICK the 'Звести в один файл' button
+    WAIT FOR 'Готово:' to be visible
+    CLICK the 'Послухати й забрати файл' button
+    VERIFY that 'Як записати трек' is present
+    VERIFY that 'Трек 1' is present
+
+STEP 5: Викинути трек
+    CLICK the 'Трек' button
+    CLICK the 'Викинути трек' button
+    CLICK the 'Так, викинути' button
+    WAIT FOR 'Ліній ще немає' to be visible
+
+DONE.

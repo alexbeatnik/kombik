@@ -1,0 +1,12 @@
+@page: Тестова гітара
+@context: Панель, яку додає лише тестовий запуск: б'є по струнах, свистить, вмикає й висмикує навушники та інтерфейс, показує, чи звучить вихід.
+@export: Fresh, Strum
+
+STEP Fresh:
+    NAVIGATE to {app}/
+    CLICK the 'Скинути все' button
+    WAIT FOR 'Скинуто' to be visible
+
+STEP Strum:
+    CLICK the 'Ударити по струнах' button
+    WAIT FOR 'Вихід: звучить' to be visible

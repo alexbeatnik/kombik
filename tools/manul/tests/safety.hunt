@@ -1,0 +1,26 @@
+@title: захист від свисту
+@context: Без інтерфейсу гітару чує мікрофон. Апка спершу питає про навушники, а коли все одно засвистить — замовкає.
+@tags: smoke
+@import: * from '../lib/env.hunt'
+
+STEP 1: Спершу питання
+    USE Тестова гітара.Fresh
+    CLICK the 'Без інтерфейсу' button
+    CLICK the 'Увімкнути гітару' button
+    WAIT FOR 'Навушники вдягнено?' to be visible
+    CLICK the 'Ударити по струнах' button
+    VERIFY that 'Вихід: тиша' is present
+
+STEP 2: Навушники на мені
+    CLICK the 'Так, навушники на мені' button
+    WAIT FOR 'Вимкнути гітару' to be visible
+    USE Тестова гітара.Strum
+
+STEP 3: Свист
+    CLICK the 'Засвистіти' button
+    WAIT FOR 'Почувся свист' to be visible
+    VERIFY that 'Увімкнути гітару' is present
+    CLICK the 'Зрозуміло' button
+    VERIFY that 'Почувся свист' is NOT present
+
+DONE.
