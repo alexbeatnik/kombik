@@ -421,6 +421,49 @@ const SCENES = {
     await page.sees('Ліній ще немає');
   },
 
+  async 'зациклити з лічбою: грає стільки разів і замовкає, лічбу міняють на ходу'(page) {
+    await page.press('Увімкнути гітару');
+    await page.sees('Вимкнути гітару');
+    await page.press('Панк');
+    await page.press('Трек');
+    await page.choose('Ритм', 'Панк'); // темп 176, такт 1,36 с
+    const bar = 240 / 176;
+    const strum = () => page.run(`__strum('power')`).then(() => sleep(1300)).then(() => page.run(`__strum('power')`));
+    for (const title of ['Панк', 'Панк 2']) {
+      await takeLine(page, 2.6, strum);
+      await page.press(`Зациклити лінію «${title}»`);
+      await page.sees('Коли зупиню');
+    }
+    await page.press('Барабани в треку');
+    await page.choose('Скільки разів зіграти: «Панк 2»', '2 рази');
+    await page.sees('З найдовшою лінією');
+    await page.slide('Гучність лінії «Панк 2»', 0); // чути лише першу, без кінця
+    await sleep(1500); // гітара дозвучала
+    await page.press('Слухати трек');
+    await sleep(3000);
+    await page.choose('Скільки разів зіграти: «Панк 2»', '3 рази');
+    await sleep(3500);
+    assert.ok((await page.run('__loudness()')) > 0.02, 'трек подовжився, тож перша лінія не замовкає на старому місці');
+    await page.sees('Слухати трек', 4000);
+    await sleep(300);
+    assert.ok((await page.run('__loudness()')) < 0.002, 'після третього разу тиша');
+    // Лише коло з лічбою: файл рівно на стільки разів.
+    await page.press('Викинути лінію «Панк 2»');
+    await page.choose('Скільки разів зіграти: «Панк»', '2 рази');
+    await page.press('Звести в один файл');
+    await page.sees('Готово:');
+    const [{ left, rate }] = await recorded(page);
+    assert.ok(Math.abs(left.length / rate - (4 * bar - 0.03)) < 0.01, `${(left.length / rate).toFixed(2)} с`);
+    assert.ok(rms(left, Math.round(3.2 * bar * rate), Math.round(3.6 * bar * rate)) > 0.01, 'другий раз звучить');
+    // Коли писати з місця, де коло вже відіграло, його не чути.
+    await page.choose('З якого такту', 'З такту 5');
+    await takeLine(page, 1.2, async () => {
+      await page.sees('Грай!', 9000);
+      await sleep(700);
+      assert.ok((await page.run('__loudness()')) < 0.002, 'коло відіграло своє');
+    });
+  },
+
   async 'барабани: звичайний запис бере й їх, темп і малюнок міняються на ходу'(page) {
     await page.press('Увімкнути гітару');
     await page.sees('Вимкнути гітару');

@@ -3,7 +3,7 @@
 import { DRUMS, KITS, RHYTHMS, rhythmOf } from './rhythms.js';
 import { store } from './store.js';
 import { trimmer } from './trimmer.js';
-import { barOf, cycleOf, ENDS, EVERY, firstBar, isEndless, LEAD, lineStart, planOf, tapTempo, TEMPO, toggleHit, trackBars, wholeBars } from './tracks.js';
+import { barOf, cycleOf, ENDS, EVERY, firstBar, isEndless, isForever, LEAD, lineStart, lineStops, planOf, tapTempo, TEMPO, TIMES, toggleHit, trackBars, wholeBars } from './tracks.js';
 import { choice, clock, exact, h, icon, picker } from './ui.js';
 import { paintWave } from './wave.js';
 
@@ -11,7 +11,9 @@ const FEWEST = 8; // скільки тактів видно в коротком�
 const NUDGE = 10; // мс за одне натискання
 const STICKY = 8; // пікселів: ближче до риски край прилипає сам
 /** 1 такт, 2 такти, 5 тактів, 21 такт */
-const inBars = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'такт' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'такти' : 'тактів'}`;
+const count = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? few : many}`;
+const inBars = (n) => count(n, 'такт', 'такти', 'тактів');
+const inTimes = (n) => (n ? count(n, 'раз', 'рази', 'разів') : 'без кінця');
 
 export function trackScreen(engine, go, studio) {
   // ——— Шапка трека ———
@@ -140,10 +142,13 @@ export function trackScreen(engine, go, studio) {
     const nudge = (sign, text, label) => h('button', { type: 'button', class: 'nudge', 'aria-label': `${label}: «${line.title}»`, title: label, onclick: () => studio.editLine(line.id, { shift: line.shift + sign * NUDGE }) }, text);
     const loop = h('button', { type: 'button', class: 'loop', title: 'Грати по колу такт у такт із барабанами', onclick: () => studio.toggleLoop(line.id) }, icon('loop'), 'Зациклити');
     const turns = picker(`Скільки тактів крутити: «${line.title}»`, (n) => studio.editLine(line.id, { loop: Number(n) }));
+    const times = picker(`Скільки разів зіграти: «${line.title}»`, (n) => studio.editLine(line.id, { times: Number(n) }));
+    times.set(TIMES.map((n) => ({ id: String(n), label: inTimes(n) })), String(line.times));
     const cut = h('button', { type: 'button', class: 'cut', 'aria-label': `Обрізати лінію «${line.title}»`, title: 'Обрізати початок або кінець', onclick: () => startCut(line.id) }, icon('cut'), h('span', {}, 'Обрізати'));
     const done = h('button', { type: 'button', class: 'primary', onclick: () => startCut(null) }, 'Готово');
     const whole = h('button', { type: 'button', onclick: () => studio.cut(line.id, 0, line.seconds) }, 'Повернути цілу');
     const plainRow = h('div', { class: 'lane-loop' }, loop, turns.element, cut);
+    const timesRow = h('label', { class: 'lane-loop', title: 'Після останнього разу лінія замовкне, а решта трека гратиме далі' }, 'Зіграти', times.element);
     const cutRow = h('div', { class: 'lane-loop' }, done, whole);
     const canvas = h('canvas', { width: 1400, height: 120, 'aria-hidden': 'true' });
     /** Край липне до найближчої долі: обрізати рівно в такт просто. */
@@ -165,7 +170,7 @@ export function trackScreen(engine, go, studio) {
       h('div', { class: 'lane-side' },
         h('div', { class: 'lane-top' }, h('strong', { title: line.title }, line.title), mute, h('button', { type: 'button', class: 'round quiet', 'aria-label': `Викинути лінію «${line.title}»`, title: 'У кошик', onclick: () => studio.removeLine(line.id) }, icon('trash'))),
         h('div', { class: 'lane-knobs' }, level, h('span', { class: 'shift', title: 'Якщо лінія запізнюється за барабанами, посунь її раніше. Наступні стануть так само.' }, nudge(-1, '‹', 'Раніше'), shift, nudge(1, '›', 'Пізніше'))),
-        plainRow, cutRow,
+        plainRow, timesRow, cutRow,
       ),
       h('div', { class: 'lane-wave' }, canvas, edges.element, note),
     );
@@ -190,6 +195,8 @@ export function trackScreen(engine, go, studio) {
         loop.setAttribute('aria-pressed', String(line.loop > 0));
         loop.setAttribute('aria-label', `Зациклити лінію «${line.title}»`);
         turns.element.hidden = !line.loop;
+        timesRow.hidden = !line.loop || open;
+        times.element.value = String(line.times);
         const most = Math.max(wholeBars(studio.track, line) + 1, line.loop);
         turns.set(Array.from({ length: most }, (_, i) => ({ id: String(i + 1), label: inBars(i + 1) })), String(line.loop || 1));
         shift.textContent = `${line.shift > 0 ? '+' : ''}${String(line.shift).replace('-', '−')} мс`;
@@ -222,9 +229,13 @@ export function trackScreen(engine, go, studio) {
     const turn = line.loop * barOf(studio.track);
     const start = LEAD + firstBar(studio.track, line) * barOf(studio.track);
     const first = lineStart(line) + start;
-    for (let at = first; at < shown; at += turn) {
+    // Малюємо лише те, що прозвучить: до останнього разу й не далі за кінець трека.
+    const { track } = studio;
+    const ends = studio.mode === 'line' || isEndless(track) ? shown : trackBars(track) * barOf(track);
+    const stop = Math.min(ends, shown, lineStops(track, line)) - 0.02; // запас на похибку додавання
+    for (let at = first; at < stop; at += turn) {
       g.globalAlpha = at === first ? 1 : 0.45;
-      paint(at, start, start + turn);
+      paint(at, start, start + Math.min(turn, ends - at));
       if (at > first) (g.globalAlpha = 1), g.fillRect((at / shown) * canvas.width - 1, 0, 2, canvas.height);
     }
     g.globalAlpha = 1;
@@ -305,8 +316,8 @@ export function trackScreen(engine, go, studio) {
     timeline.hidden = !empty.hidden;
     lineTools.hidden = !lines.length;
     from.set(Array.from({ length: trackBars(track) + 1 }, (_, i) => ({ id: String(i), label: i ? `З такту ${i + 1}` : 'З початку' })), String(studio.bar));
-    endingField.hidden = !lines.some((l) => l.loop && !l.mute);
-    ending.set(ENDS.map((n) => ({ id: String(n), label: n ? `Після ${n}-го такту` : lines.some((l) => !l.loop && !l.mute) ? 'З найдовшою лінією' : 'Коли зупиню' })), String(track.bars));
+    endingField.hidden = !lines.some((l) => isForever(l) && !l.mute);
+    ending.set(ENDS.map((n) => ({ id: String(n), label: n ? `Після ${n}-го такту` : lines.some((l) => !isForever(l) && !l.mute) ? 'З найдовшою лінією' : 'Коли зупиню' })), String(track.bars));
     const key = `${track.id}:${lines.map((l) => l.id)}:${mode === 'line'}`;
     if (key !== laneKey) {
       laneKey = key;

@@ -4,7 +4,7 @@ import { compute } from './compute.js';
 import { store } from './store.js';
 import { EDGE, loopOffset, makeLoop, trimmed } from './loop.js';
 import { LINE_FADE } from './mixdown.js';
-import { barOf, cutLine, firstBar, isEndless, LEAD, levelGain, lineStart, mixBars, planOf, trackBars, trackSeconds, wholeBars } from './tracks.js';
+import { barOf, cutLine, firstBar, isEndless, LEAD, levelGain, lineStart, lineStops, mixBars, planOf, trackBars, trackSeconds, wholeBars } from './tracks.js';
 
 const TAIL = 2.2; // секунд після кінця: дозвучати тарілці
 const FADE = 0.004;
@@ -117,9 +117,13 @@ export class Studio {
   }
 
   editLine(id, patch) {
+    const length = () => (isEndless(this.track) ? Infinity : trackBars(this.track));
+    const before = length();
     store.editLine(id, patch);
     const line = this.track.lines.find((l) => l.id === id);
-    if (['shift', 'loop', 'from', 'to'].some((key) => key in patch)) this.#place(line);
+    // Трек став довшим чи коротшим — інші кола теж мають стихати в новому місці.
+    if (this.mode === 'track' && length() !== before) this.track.lines.forEach((l) => this.#place(l));
+    else if (['shift', 'loop', 'times', 'from', 'to'].some((key) => key in patch)) this.#place(line);
     const now = this.playing.get(id);
     now?.gain.gain.setTargetAtTime(line.mute ? 0 : levelGain(line.level), this.engine.ctx.currentTime, 0.02);
     // Затримка пристрою щоразу та сама: наступну лінію одразу поставимо так само.
@@ -131,7 +135,7 @@ export class Studio {
   /** Увімкнути чи вимкнути повтор. Коло — стільки цілих тактів, скільки зіграно. */
   toggleLoop(id) {
     const line = this.track.lines.find((l) => l.id === id);
-    this.editLine(id, { loop: line.loop ? 0 : wholeBars(this.track, line) });
+    this.editLine(id, { loop: line.loop ? 0 : wholeBars(this.track, line), times: 0 });
   }
 
   /** Лишити від лінії шматок від from до to секунд. Файл цілий, тож межі можна розсунути назад. */
@@ -187,9 +191,10 @@ export class Studio {
     return sound.cut;
   }
 
-  /** На якій секунді музики лінію треба обірвати. */
+  /** На якій секунді музики лінію треба обірвати; bars — скільки тактів у треку. */
   #endOf(line, bars) {
-    return line.loop || this.track.bars ? bars * barOf(this.track) : Infinity;
+    const own = line.loop ? lineStops(this.track, line) : Infinity;
+    return Math.min(own, line.loop || this.track.bars ? bars * barOf(this.track) : Infinity);
   }
 
   /** Поставити лінію на її місце в музиці, що вже грає або ось-ось почнеться. */
@@ -204,14 +209,16 @@ export class Studio {
     const at = this.zero + lineStart(line) + origin - this.from;
     const skip = Math.max(0, now - at);
     if (!loop && skip >= buffer.duration) return;
+    // Кінець трека важить лише тоді, коли його слухають: поверх запису кола без кінця так і крутяться.
+    const bars = this.mode === 'track' && !isEndless(this.track) ? trackBars(this.track) : Infinity;
+    const end = this.zero + this.#endOf(line, bars) - this.from;
+    if (end <= now) return;
     const source = new AudioBufferSourceNode(ctx, { buffer, ...(loop ? { loop: true, loopStart: loop.from / buffer.sampleRate, loopEnd: loop.to / buffer.sampleRate } : {}) });
     const gain = new GainNode(ctx, { gain: line.mute ? 0 : levelGain(line.level) });
     const edge = new GainNode(ctx, { gain: skip ? 0 : 1 });
     if (skip) edge.gain.setValueAtTime(0, now).linearRampToValueAtTime(1, now + 0.008);
     source.connect(gain).connect(edge).connect(node, 0, 2);
     source.start(Math.max(at, now), loop ? loopOffset(loop, buffer.sampleRate, skip) : skip);
-    // Кінець призначено лише тоді, коли трек слухають: поверх запису кола крутяться без кінця.
-    const end = this.mode === 'track' && !isEndless(this.track) ? this.zero + this.#endOf(line, trackBars(this.track)) - this.from : Infinity;
     if (end < Infinity) {
       edge.gain.setValueAtTime(1, Math.max(now + 0.01, end - LINE_FADE)).linearRampToValueAtTime(0, Math.max(now + 0.02, end));
       source.stop(Math.max(now + 0.02, end));
@@ -332,7 +339,7 @@ export class Studio {
       this.error = 'Запис зупинено ще до початку, тож лінії немає.';
       return window.desktop.recordings.trash(name, track.folder);
     }
-    const line = { id: `line-${Date.now().toString(36)}`, file: name, seconds, from: 0, to: 0, level: 70, mute: false, loop: 0, ...rest };
+    const line = { id: `line-${Date.now().toString(36)}`, file: name, seconds, from: 0, to: 0, level: 70, mute: false, loop: 0, times: 0, ...rest };
     track.lines.push(line);
     store.editTrack({});
     await this.#load();

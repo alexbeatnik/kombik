@@ -468,7 +468,7 @@ input.track-name:focus { background: var(--sheet); }
 .lane-top button.round { width: 32px; min-height: 32px; }
 .lane-knobs { display: flex; align-items: center; gap: 10px; }
 .lane-knobs input { flex: 1; min-width: 0; margin: 0; }
-.lane-loop { display: flex; align-items: center; gap: 6px; min-height: 30px; }
+.lane-loop { display: flex; align-items: center; gap: 6px; min-height: 30px; font-size: 13px; }
 .loop, .lane-loop select { min-height: 28px; font-size: 13px; padding-left: 9px; }
 .lane-loop select { width: auto; }
 .loop .icon, .cut .icon { width: 16px; }

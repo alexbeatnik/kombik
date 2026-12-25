@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EDGE, loopOffset, makeLoop, trimmed } from '../app/src/loop.js';
 import { mixdown } from '../app/src/mixdown.js';
-import { barOf, completeTrack, cutLine, cycleOf, firstBar, isEndless, LEAD, levelGain, lineStart, mixBars, newTrack, planOf, trackBars, trackSeconds, wholeBars } from '../app/src/tracks.js';
+import { barOf, completeTrack, cutLine, cycleOf, firstBar, isEndless, LEAD, levelGain, lineStart, lineStops, mixBars, newTrack, planOf, trackBars, trackSeconds, wholeBars } from '../app/src/tracks.js';
 import { RATE } from '../test-support/sound.js';
 
 const line = (extra) => ({ id: 'a', file: 'a.wav', title: 'Рок', at: 0, seconds: 8 + LEAD, shift: 0, level: 70, mute: false, loop: 0, ...extra });
@@ -27,6 +27,34 @@ test('довжина трека: зациклене тягнеться до кі
   assert.deepEqual(cycleOf(two), { start: 2, bars: 6 });
   assert.equal(mixBars(two), 20);
   assert.equal(mixBars(track([line({ loop: 4 })])), 16);
+});
+
+test('коло з лічбою: має власний кінець, і трек на нього зважає', () => {
+  const thrice = track([line({ loop: 2, times: 3 })]);
+  assert.equal(isEndless(thrice), false);
+  assert.equal(trackBars(thrice), 6);
+  assert.equal(mixBars(thrice), 6);
+  assert.equal(trackBars({ ...thrice, bars: 4 }), 6, 'призначений кінець — лише для кіл без кінця');
+  assert.equal(trackBars(track([line({ loop: 2, times: 3, at: 4 })])), 8, 'з третього такту — на два такти довше');
+  assert.equal(trackBars(track([line({ loop: 2, times: 3, shift: 400 })])), 6, 'зсув нового такту не додає');
+  const both = track([line({ loop: 4 }), line({ loop: 1, times: 5 })]);
+  assert.deepEqual([isEndless(both), trackBars(both), trackBars({ ...both, bars: 16 })], [false, 5, 16]);
+  assert.equal(lineStops(both, both.lines[0]), Infinity);
+  assert.equal(isEndless(track([line({ loop: 4 }), line({ loop: 1, times: 5, mute: true })])), true);
+  assert.deepEqual(completeTrack({ id: 1, folder: 'а', lines: [line({ loop: 2, times: 4 }), line({ loop: 2, times: -1 }), line({ loop: 2 })] }).lines.map((l) => l.times), [4, 0, 0]);
+});
+
+test('коло з лічбою у зведенні: рівно стільки разів, і початку зайвого кола не чути', () => {
+  const wave = new Float32Array(Math.round((2 + LEAD + 0.3) * RATE));
+  wave[Math.round((LEAD - 0.02) * RATE)] = 1; // удар на мить раніше за «раз»: його підмішано під кінець кожного кола
+  const { channels: [x], from, to } = makeLoop([wave], RATE, 2);
+  for (const shift of [0, 40, -40]) {
+    const l = line({ loop: 1, times: 3, at: 4, shift });
+    const t = track([l]);
+    const { left } = mixdown({ plan: { ...planOf(t), gain: 0 }, kit: {}, bars: 20, barSeconds: 2, rate: RATE, lines: [{ left: x, right: x, start: lineStart(l), gain: 1, end: lineStops(t, l), loop: { from, to, seconds: 2 } }] });
+    const hits = [...left.keys()].filter((i) => left[i] > 0.01).map((i) => Math.round((i / RATE - shift / 1000) * 100) / 100);
+    assert.deepEqual(hits, [3.98, 5.98, 7.98], `зсув ${shift}`);
+  }
 });
 
 test('шов без клацання: довга нота через край кола звучить рівно', () => {

@@ -29,6 +29,10 @@ STEP 2: Перша лінія
 STEP 3: Зациклити й записати поверх
     CLICK the 'Зациклити лінію «Кришталь»' button
     VERIFY that 'Коли зупиню' is present
+    SELECT '4 рази' from the 'Скільки разів зіграти: «Кришталь»' dropdown
+    VERIFY that 'Коли зупиню' is NOT present
+    SELECT 'без кінця' from the 'Скільки разів зіграти: «Кришталь»' dropdown
+    VERIFY that 'Коли зупиню' is present
     CLICK the 'Записати лінію' button
     WAIT FOR 'Грай!' to be visible
     USE Тестова гітара.Strum
