@@ -4,6 +4,7 @@ import { rhythmOf } from './rhythms.js';
 import { recordingsScreen } from './screen-recordings.js';
 import { soundScreen } from './screen-sound.js';
 import { trackScreen } from './screen-track.js';
+import { tunerScreen } from './screen-tuner.js';
 import { store } from './store.js';
 import { Studio } from './studio.js';
 import { clock, h, icon } from './ui.js';
@@ -14,7 +15,7 @@ const studio = new Studio(engine);
 const $ = (id) => document.getElementById(id);
 
 // ——— Екрани ———
-const SCREENS = { sound: ['Звук', soundScreen], track: ['Трек', trackScreen], recordings: ['Записи', recordingsScreen], connect: ['Підключення', connectScreen] };
+const SCREENS = { sound: ['Звук', soundScreen], tuner: ['Тюнер', tunerScreen], track: ['Трек', trackScreen], recordings: ['Записи', recordingsScreen], connect: ['Підключення', connectScreen] };
 let current = null;
 let screen = '';
 const tabs = Object.entries(SCREENS).map(([id, [title]]) => h('button', { type: 'button', class: 'tab', 'data-screen': id, onclick: () => go(id) }, title));
@@ -36,8 +37,11 @@ const power = h('button', { type: 'button', class: 'power', onclick: () => (engi
 $('top').append(h('strong', { class: 'brand' }, 'Комбік'), h('nav', { class: 'tabs', 'aria-label': 'Екрани' }, tabs), h('div', { class: 'spacer' }), meter, power);
 
 // ——— Повідомлення під шапкою ———
+/** Поки гітару чує лише тюнер, про навушники можна не питати: свистіти нічому. */
+const stateNow = () => (engine.state === 'asking' && engine.hushed ? 'on' : engine.state);
+
 function notice() {
-  if (engine.state === 'asking') {
+  if (stateNow() === 'asking') {
     return [
       h('p', {}, h('strong', {}, 'Навушники вдягнено? '), `Звук зараз іде в «${engine.output.label || 'невідомий вихід'}», а гітару чує мікрофон. Якщо це динаміки, мікрофон почує сам себе й засвистить.`),
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => engine.confirmHeadphones() }, 'Так, навушники на мені'), h('button', { type: 'button', onclick: () => engine.turnOff() }, 'Не вмикати')),
@@ -56,6 +60,7 @@ function notice() {
 /** Та сама кнопка: на екрані «Трек» пише нову лінію поверх інших, деінде — звичайний запис. */
 function toggleRecording() {
   if (engine.recording) return engine.recording.line ? studio.stopLine() : engine.stopRecording();
+  if (screen === 'tuner') go('sound'); // у тюнері тиша, записувати нічого
   return screen === 'track' ? studio.recordLine() : engine.record();
 }
 const recordText = h('span', {});
@@ -112,7 +117,7 @@ engine.addEventListener('saved', ({ detail }) => {
 });
 
 function refresh() {
-  const { state } = engine;
+  const state = stateNow();
   document.documentElement.dataset.state = state;
   power.setAttribute('aria-pressed', String(state === 'on'));
   powerText.textContent = { off: 'Увімкнути гітару', error: 'Увімкнути гітару', starting: 'Вмикаю…', asking: 'Чекаю на відповідь', on: 'Вимкнути гітару' }[state];

@@ -16,7 +16,7 @@ const volumeGain = (v) => (v / 70) ** 3;
 /**
  * Події: change — щось змінилося в стані; meter { peak, out } — рівні, близько 30 разів на секунду;
  * saved { name, seconds } — запис збережено; step { bar, step, count } — ударили барабани;
- * failed { done } — лінію трека не вдалося дописати.
+ * failed { done } — лінію трека не вдалося дописати; ear Float32Array — шматок голої гітари для тюнера.
  */
 export class Engine extends EventTarget {
   constructor() {
@@ -33,6 +33,8 @@ export class Engine extends EventTarget {
     this.demoTurn = 0;
     this.recording = null; // { sound, frames, line } — line: пишемо лінію трека, а не звичайний запис
     this.levelling = false;
+    this.tuning = false; // відкрито тюнер
+    this.quiet = false; // що востаннє сказано звуковому потоку
     this.attempt = 0;
     this.refresh();
     navigator.mediaDevices.addEventListener('devicechange', () => this.#devicesChanged());
@@ -45,6 +47,10 @@ export class Engine extends EventTarget {
   }
 
   #emit(type, detail) {
+    if (type === 'change' && this.node && this.quiet !== this.hushed) {
+      this.quiet = this.hushed;
+      this.send('hush', this.quiet);
+    }
     this.dispatchEvent(new CustomEvent(type, { detail }));
   }
 
@@ -63,17 +69,19 @@ export class Engine extends EventTarget {
       const ctx = new AudioContext({ latencyHint: 0 }); // найменший буфер: свою гітару треба чути одразу
       await ctx.audioWorklet.addModule(new URL('./worklet.js', import.meta.url));
       this.ctx = ctx;
+      this.quiet = this.hushed; // відкрито тюнер — тиша з першого ж семпла
       this.node = new AudioWorkletNode(ctx, 'kombik', {
         numberOfInputs: 3,
         numberOfOutputs: 2,
         outputChannelCount: [2, 2],
         channelCountMode: 'max',
-        processorOptions: { params: store.params },
+        processorOptions: { params: store.params, hush: this.quiet },
       });
       this.node.port.onmessage = ({ data }) => this.#hear(data);
       this.node.connect(ctx.destination, 0);
       this.send('volume', volumeGain(store.settings.volume));
       this.send('channel', store.settings.channel);
+      this.send('tune', this.tuning);
       await this.refresh();
       await this.#sendCopy();
     })();
@@ -93,7 +101,8 @@ export class Engine extends EventTarget {
       const samples = new Float32Array(data.data);
       this.recording.frames += samples.length / 2;
       window.desktop.recordings.piece(samples);
-    } else if (data.type === 'recorded') this.recorded?.();
+    } else if (data.type === 'ear') this.#emit('ear', data.data);
+    else if (data.type === 'recorded') this.recorded?.();
     else if (data.type === 'step') this.#emit('step', data);
     else if (data.type === 'howl') {
       store.set({ allowed: null });
@@ -274,6 +283,20 @@ export class Engine extends EventTarget {
     this.stream = null;
     this.source = null;
     this.input = null;
+  }
+
+  // ——— Тюнер ———
+
+  /** Тюнер відкрито чи закрито. */
+  tune(on) {
+    this.tuning = on;
+    this.send('tune', on);
+    this.#emit('change');
+  }
+
+  /** Гітару чує лише тюнер. Тоді й мікрофон не засвистить. Запис важливіший за тишу. */
+  get hushed() {
+    return this.tuning && !store.settings.tunerSound && !this.recording;
   }
 
   // ——— Рівень входу ———

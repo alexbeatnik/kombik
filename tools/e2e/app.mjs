@@ -72,6 +72,8 @@ const FAKE_GUITAR = `(() => {
     return node;
   };
   window.__pluck = (at) => feed(Float32Array.from({ length: 0.25 * __ctx.sampleRate }, (_, i) => 0.5 * Math.sin(i / 12) * Math.exp(-i / 1500)), 1, at);
+  // Одна струна заданої висоти: дзвенить і згасає.
+  window.__ring = (freq, seconds = 3, level = 0.15) => { window.__ringing?.stop(); window.__ringing = feed(Float32Array.from({ length: seconds * __ctx.sampleRate }, (_, i) => { const t = i / __ctx.sampleRate; return level * Math.exp(-t * 0.6) * [1, 0.7, 0.5, 0.3].reduce((s, w, k) => s + w * Math.sin(2 * Math.PI * freq * (k + 1) * t + k), 0); })); };
   window.__strum = async (riff = 'riff', gain = 1) => { const { renderRiff } = await import('/src/demo.js'); feed(renderRiff(riff, __ctx.sampleRate), gain); };
   // Свист наростає, доки не вперся в стелю, і сам не вщухає.
   window.__howl = () => feed(Float32Array.from({ length: 12 * __ctx.sampleRate }, (_, i) => Math.min(0.6, 0.02 * Math.exp((4 * i) / __ctx.sampleRate)) * Math.sin((2 * Math.PI * 1900 * i) / __ctx.sampleRate)));
@@ -88,6 +90,8 @@ addEventListener('DOMContentLoaded', () => {
   const add = (el) => (Object.assign(el.style, { font: '12px sans-serif', minHeight: '0', padding: '3px 6px' }), panel.append(el), el);
   const button = (text, onclick) => Object.assign(add(document.createElement('button')), { type: 'button', textContent: text, onclick });
   button('Ударити по струнах', () => __strum());
+  button('Ля нижче', () => __ring(108.5));
+  button('Ля рівно', () => __ring(110));
   button('Засвистіти', () => __howl());
   button('Вставити навушники', () => __plug('External Headphones (Built-in)'));
   button('Висмикнути навушники', () => __plug('MacBook Air Speakers (Built-in)'));
@@ -106,12 +110,12 @@ addEventListener('DOMContentLoaded', () => {
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** panel — додати панель для manul; port — сталий порт DevTools, щоб manul знав, куди під'єднатися. */
-export async function launch({ panel = false, port = 0, shots = null } = {}) {
+/** panel — додати панель для manul; port — сталий порт DevTools, щоб manul знав, куди під'єднатися; show — показати вікно на екрані. */
+export async function launch({ panel = false, port = 0, shots = null, show = Boolean(shots) } = {}) {
   const profile = await mkdtemp(path.join(tmpdir(), 'kombik-e2e-'));
   const folder = path.join(profile, 'Записи');
   const child = spawn(electron, [`--remote-debugging-port=${port}`, path.join(here, 'main.js')], {
-    env: { ...process.env, KOMBIK_E2E_PROFILE: profile, KOMBIK_RECORDINGS: folder },
+    env: { ...process.env, KOMBIK_E2E_PROFILE: profile, KOMBIK_RECORDINGS: folder, KOMBIK_HIDDEN: show ? '' : '1' },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   // Якщо запускач упав чи його зупинили, апка не має лишатися відкритою без нього.

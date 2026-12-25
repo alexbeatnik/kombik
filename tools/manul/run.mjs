@@ -14,7 +14,7 @@ const named = args.filter((a) => !a.startsWith('--'));
 const port = Number(process.env.KOMBIK_CDP_PORT ?? 9433);
 
 if (args.includes('--open')) {
-  const page = await launch({ panel: true, port });
+  const page = await launch({ panel: true, port, show: true });
   console.log(`Апка відкрита для manul: --cdp ${page.base}`);
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => (await page.close(), process.exit(0)));
 } else {

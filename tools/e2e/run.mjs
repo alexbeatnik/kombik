@@ -52,6 +52,81 @@ function hitsOf(x, rate) {
 const grip = (page, side) => page.run(`Number([...document.querySelectorAll('.grip.is-${side}')].find((g) => g.offsetParent).getAttribute('aria-valuenow'))`);
 
 const SCENES = {
+  async 'тюнер: чує струну, радить, відзначає настроєну, у навушниках тиша'(page) {
+    await page.press('Тюнер');
+    await page.sees('Увімкни гітару, і тюнер почує струну.');
+    await page.press('Почати настроювання');
+    const say = `document.querySelector('.tuner-say').innerText`;
+    await page.until(`${say} === 'Зіграй одну струну, не притискаючи її.'`);
+    await page.run('__ring(108.5)');
+    await page.until(`${say} === 'Нижче, ніж треба: підтягни струну.'`);
+    assert.match(await page.text('.tuner-exactly'), /^Нижче на 2[34] сотих півтону$/);
+    assert.match(await page.text('.tuner-note'), /^A\s+Ля, 5 струна$/);
+    assert.ok((await page.run('__loudness()')) < 0.001, 'поки настроюють, у навушниках тиша');
+    await page.run('__ring(110)');
+    await page.until(`${say} === 'Рівно. Ця струна настроєна.'`);
+    await page.sees('Настроєно 1 із 6');
+    // Решта струн.
+    for (const [freq, n] of [[82.41, 2], [146.83, 3], [196, 4], [246.94, 5], [329.63, 6]]) {
+      await page.run(`__ring(${freq}, 1.4)`);
+      await page.sees(`Настроєно ${n} із 6`);
+    }
+    await page.sees('Усі шість струн настроєно', 6000);
+    // Зовсім розстроєну струну вибирають самі.
+    await page.press('2 струна, Сі, настроєно');
+    await page.sees('Зіграй 2 струну.');
+    await page.run('__ring(207.65)');
+    await page.sees('Набагато нижче, ніж треба: підтягни струну.');
+    // Інший стрій: запам'ятовується, рахунок починається знову.
+    await page.press('Drop D');
+    await page.sees('Настроєно 0 із 6');
+    await page.run('__ring(73.42)');
+    await page.sees('Ре, 6 струна');
+    // Чути гітару — лише коли попросили; поза тюнером чути завжди.
+    await page.press('Чути гітару під час настроювання');
+    await page.run('__ring(110)');
+    await page.until('__loudness() > 0.02');
+    await page.press('Чути гітару під час настроювання');
+    await page.until('__loudness() < 0.001');
+    await page.press('Звук');
+    await page.run('__ring(110)');
+    await page.until('__loudness() > 0.02');
+    await page.press('Тюнер');
+    assert.equal(await page.run(`[...document.querySelectorAll('.tuner-side input[type=radio]')].find((r) => r.checked).value`), 'drop');
+    // «Записати» в тюнері веде до звуку: тиші ніхто не запише.
+    await page.press('Записати');
+    await page.sees('Зупинити запис');
+    await page.run('__ring(110)');
+    await sleep(900);
+    await page.press('Тюнер');
+    await page.sees('Іде запис, тому гітару чути як завжди.');
+    await sleep(500);
+    await page.press('Зупинити запис');
+    await page.until(`!document.querySelector('.record.is-on')`);
+    const [{ left, rate }] = await recorded(page);
+    assert.ok(rms(left, left.length - 0.3 * rate) > 0.005, 'тюнер не заглушив запису');
+  },
+
+  async 'тюнер через мікрофон: без навушників, без запитань і без свисту'(page) {
+    await page.run('__setInterface(false)');
+    await page.press('Тюнер');
+    await page.press('Почати настроювання');
+    await page.sees('Гітару чує мікрофон');
+    assert.ok(!(await page.text('body')).includes('Навушники вдягнено?'), 'свистіти нічому, питати нема про що');
+    await page.run('__ring(110)');
+    await page.sees('Рівно. Ця струна настроєна.');
+    assert.ok((await page.run('__loudness()')) < 0.0005);
+    // Вийшли з тюнера — тепер питання потрібне, і до відповіді тиша.
+    await page.press('Звук');
+    await page.sees('Навушники вдягнено?');
+    await page.run('__ring(110)');
+    await sleep(500);
+    assert.ok((await page.run('__loudness()')) < 0.0005, 'до відповіді тиша');
+    await page.press('Так, навушники на мені');
+    await page.run('__ring(110)');
+    await page.until('__loudness() > 0.02');
+  },
+
   async 'нові ефекти: кожен звучить у справжній апці'(page) {
     await page.press('Увімкнути гітару');
     await page.sees('Вимкнути гітару');

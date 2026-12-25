@@ -1,0 +1,44 @@
+@title: тюнер
+@context: Новачок настроює струну: бачить, що вона нижча, підтягує, а тоді міняє стрій і повертається до гри.
+@tags: smoke
+@import: * from '../lib/env.hunt'
+
+STEP 1: Відкрити тюнер
+    USE Тестова гітара.Fresh
+    CLICK the 'Тюнер' button
+    VERIFY that 'Увімкни гітару, і тюнер почує струну.' is present
+    CLICK the 'Почати настроювання' button
+    WAIT FOR 'Вимкнути гітару' to be visible
+
+STEP 2: Настроїти струну
+    CLICK the 'Ля нижче' button
+    WAIT FOR 'Нижче, ніж треба: підтягни струну.' to be visible
+    VERIFY that 'Вихід: тиша' is present
+    CLICK the 'Ля рівно' button
+    WAIT FOR 'Рівно. Ця струна настроєна.' to be visible
+    WAIT FOR 'Настроєно 1 із 6' to be visible
+
+STEP 3: Вибрати струну самостійно
+    CLICK the '3 струна, Соль' button
+    WAIT FOR 'Зіграй 3 струну.' to be visible
+    CLICK the 'Ля рівно' button
+    WAIT FOR 'Набагато нижче, ніж треба: підтягни струну.' to be visible
+    CLICK the 'Знову впізнавати струну' button
+    CLICK the 'Ля рівно' button
+    WAIT FOR 'Рівно. Ця струна настроєна.' to be visible
+
+STEP 4: Інший стрій і звук
+    CLICK the 'Drop D' radio button
+    VERIFY that 'найтовща струна на тон нижча' is present
+    VERIFY that 'Настроєно 0 із 6' is present
+    CHECK the checkbox for 'Чути гітару під час настроювання'
+    CLICK the 'Ля рівно' button
+    WAIT FOR 'Вихід: звучить' to be visible
+
+STEP 5: Повернутися до гри
+    CLICK the 'Звук' button
+    VERIFY that 'Послухати приклад' is present
+    CLICK the 'Вимкнути гітару' button
+    WAIT FOR 'Увімкнути гітару' to be visible
+
+DONE.

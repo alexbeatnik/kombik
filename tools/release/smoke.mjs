@@ -15,7 +15,7 @@ const profile = await mkdtemp(path.join(tmpdir(), 'kombik-smoke-'));
 const folder = path.join(profile, 'музика');
 const child = spawn(exe, [`--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--mute-audio'], {
   stdio: 'ignore',
-  env: { ...process.env, KOMBIK_RECORDINGS: folder },
+  env: { ...process.env, KOMBIK_RECORDINGS: folder, KOMBIK_HIDDEN: '1' }, // щоб не вискочити поверх того, хто саме грає
 });
 const fail = (text) => {
   console.log(`✖ ${text}`);
@@ -51,7 +51,7 @@ const until = async (expression, what) => {
     if (await run(expression)) return;
     await sleep(100);
   }
-  fail(`Не дочекалися: ${what}. На екрані: ${await run('document.body.innerText.slice(0, 400)')}`);
+  fail(`Не дочекалися: ${what}. Унизу: ${await run('document.getElementById("recorder").innerText')} Повідомлення: ${await run('document.getElementById("notice").innerText')} Помилки: ${problems.join(' | ')}`);
 };
 const press = async (text) => {
   const done = await run(`(() => { const b = [...document.querySelectorAll('button')].find((b) => !b.disabled && b.checkVisibility() && (b.innerText.trim() === ${JSON.stringify(text)} || b.ariaLabel === ${JSON.stringify(text)})); b?.click(); return Boolean(b); })()`);
@@ -61,7 +61,7 @@ const sees = (text) => until(`document.body.innerText.includes(${JSON.stringify(
 
 await send('Runtime.enable');
 await send('Log.enable');
-await until(`document.querySelectorAll('.tab').length === 4 && document.fonts.status === 'loaded'`, 'головний екран');
+await until(`document.querySelectorAll('.tab').length === 5 && document.fonts.status === 'loaded'`, 'головний екран');
 
 await press('Блюзовий хрип');
 await press('Барабани');

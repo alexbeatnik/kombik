@@ -19,6 +19,10 @@ const PAGES = {
   cable: 'https://vb-audio.com/Cable/',
 };
 
+// Перевірки працюють без вікна на екрані: воно забирало б клавіатуру й натискання в людини, яка саме грає.
+const hidden = Boolean(process.env.KOMBIK_HIDDEN);
+if (hidden) app.setActivationPolicy?.('accessory');
+
 let recordings;
 let quitting = false; // завершують усю програму, а не лише закривають вікно
 
@@ -173,6 +177,7 @@ function openWindow() {
     minWidth: 960,
     minHeight: 660,
     title: 'Комбік',
+    show: !hidden,
     autoHideMenuBar: true,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#12171c' : '#e9edf0',
     // На Mac шапка апки й є шапкою вікна; у Windows і Linux лишаємо звичну рамку.

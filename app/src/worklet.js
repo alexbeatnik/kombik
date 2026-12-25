@@ -7,10 +7,11 @@ import { dbToGain, Smooth } from './dsp/filters.js';
 import { ChannelPicker, HowlDetector, Limiter } from './dsp/guard.js';
 
 const PIECE = 4096; // кадрів в одному шматку запису
+const EAR = 2048; // семплів в одному шматку для тюнера
 const METER = 12; // блоків між показами рівня: близько 30 разів на секунду
 
 class Processor extends AudioWorkletProcessor {
-  constructor({ processorOptions: { params } }) {
+  constructor({ processorOptions: { params, hush } }) {
     super();
     this.chain = new Chain(sampleRate);
     this.chain.set(params, 'now');
@@ -20,7 +21,10 @@ class Processor extends AudioWorkletProcessor {
     this.tape = new Limiter(sampleRate, 0.95); // для запису гітари разом із барабанами
     this.drums = new Drums(sampleRate);
     this.live = new Smooth(0, sampleRate, 30); // чи чути гітару
+    this.open = new Smooth(hush ? 0 : 1, sampleRate, 30); // тюнер слухає гітару в тиші
     this.trim = new Smooth(1, sampleRate, 30); // рівень входу
+    this.ear = null; // шматок голої гітари для тюнера
+    this.eared = 0;
     this.volume = new Smooth(1, sampleRate, 20);
     this.mono = new Float32Array(BLOCK);
     this.left = new Float32Array(BLOCK);
@@ -41,6 +45,12 @@ class Processor extends AudioWorkletProcessor {
     else if (type === 'live') {
       this.live.goal = value ? 1 : 0;
       this.howl.reset();
+    } else if (type === 'hush') {
+      this.open.goal = value ? 0 : 1;
+      this.howl.reset();
+    } else if (type === 'tune') {
+      this.ear = value ? new Float32Array(EAR) : null;
+      this.eared = 0;
     } else if (type === 'trim') this.trim.goal = dbToGain(value);
     else if (type === 'volume') this.volume.goal = value;
     else if (type === 'channel') this.picker.choice = value;
@@ -78,6 +88,16 @@ class Processor extends AudioWorkletProcessor {
     }
   }
 
+  /** Тюнеру — гітара просто з кабелю: ефекти змінюють висоту. */
+  #listen(guitar, n) {
+    for (let i = 0; i < n; i++) {
+      this.ear[this.eared] = guitar[i];
+      if (++this.eared < EAR) continue;
+      this.port.postMessage({ type: 'ear', data: this.ear.slice() });
+      this.eared = 0;
+    }
+  }
+
   process([guitar, demo, lines], [main, copy]) {
     const n = BLOCK;
     const { mono, left, right, backLeft, backRight } = this;
@@ -88,11 +108,12 @@ class Processor extends AudioWorkletProcessor {
         for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(guitar[c][i]));
         this.peaks[c] = peak;
       }
-      if (this.live.goal && this.howl.process(picked, n)) {
+      if (this.ear) this.#listen(picked, n);
+      if (this.live.goal && this.open.goal && this.howl.process(picked, n)) {
         this.live.goal = 0; // спершу тиша, потім пояснення
         this.port.postMessage({ type: 'howl' });
       }
-      for (let i = 0; i < n; i++) mono[i] = picked[i] * this.trim.next() * this.live.next();
+      for (let i = 0; i < n; i++) mono[i] = picked[i] * this.trim.next() * this.live.next() * this.open.next();
     } else mono.fill(0);
 
     this.chain.process(mono, left, right, n, demo[0] ?? null);
