@@ -1,7 +1,7 @@
 {
   "name": "kombik",
   "productName": "Комбік",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Гітарний процесор: підсилювач, ефекти й запис",
   "private": true,
   "type": "module",

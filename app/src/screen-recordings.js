@@ -1,6 +1,8 @@
-// Записи: послухати, знайти файл, перетягнути в програму запису. Поруч — як записати трек.
+// Записи: послухати, обрізати, знайти файл, перетягнути в програму запису. Поруч — як записати трек.
 
-import { clock, h, icon } from './ui.js';
+import { trimmer } from './trimmer.js';
+import { clock, exact, h, icon } from './ui.js';
+import { paintWave } from './wave.js';
 
 const PLACE = { darwin: 'Finder', win32: 'Провіднику' }[window.desktop.platform] ?? 'папці';
 const day = new Intl.DateTimeFormat('uk', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
@@ -11,16 +13,32 @@ export function recordingsScreen(engine, go) {
   const player = new Audio();
   let playing = null; // назва запису, що грає
   let rows = [];
+  let editor = null; // відкрите обрізання: { name, element, from, to, close }
+
+  let until = Infinity; // на якій секунді зупинитися
+  let part = false; // грає лише шматок, який лишать після обрізання
+  let frame = 0;
 
   const stop = () => {
     player.pause();
+    cancelAnimationFrame(frame);
     playing = null;
+    part = false;
     paint();
   };
-  async function play(name) {
-    if (playing === name) return stop();
-    playing = name;
+  const watch = () => {
+    frame = requestAnimationFrame(watch);
+    if (part) editor?.head(player.currentTime);
+    if (player.currentTime >= until) stop();
+  };
+  async function play(name, from = 0, to = Infinity, only = false) {
+    const same = playing === name && part === only;
+    if (playing) stop();
+    if (same) return;
+    [playing, part, until] = [name, only, to];
     player.src = `recordings/${encodeURIComponent(name)}`;
+    player.currentTime = from;
+    if (only) watch();
     paint();
     try {
       await player.setSinkId(engine.output.id); // туди ж, куди й гітара
@@ -37,12 +55,69 @@ export function recordingsScreen(engine, go) {
 
   function paint() {
     for (const r of rows) {
-      const on = r.name === playing;
+      const on = r.name === playing && !part;
       r.button.replaceChildren(icon(on ? 'stop' : 'play'));
       r.button.setAttribute('aria-label', `${on ? 'Зупинити' : 'Слухати'} «${r.name.slice(0, -4)}»`);
       r.element.classList.toggle('is-playing', on);
       if (!on) r.bar.style.setProperty('--at', '0');
     }
+    editor?.paint(part);
+  }
+
+  /** Відкрити під рядком малюнок запису з двома ручками. */
+  async function openEditor(name, short, place) {
+    const again = editor?.name === name;
+    editor?.close();
+    if (again) return;
+    const box = h('div', { class: 'cutter' }, h('p', { class: 'muted' }, 'Відкриваю запис…'));
+    const state = (editor = { name, head() {}, paint() {}, close: () => (part && stop(), box.remove(), (editor = null)) });
+    place.after(box);
+    const wave = await recordings.peaks(name, 900).catch(() => null);
+    if (editor !== state) return; // уже закрили
+    if (!wave?.seconds) return box.replaceChildren(h('p', {}, 'Цей файл записано не в «Комбіку», тож обрізати його тут не вийде.'));
+    const { seconds, peaks } = wave;
+    let [from, to] = [0, seconds];
+    const canvas = h('canvas', { width: 1400, height: 150, 'aria-hidden': 'true' });
+    const head = h('span', { class: 'cutter-head', hidden: true });
+    const say = h('p', { class: 'muted', 'aria-live': 'polite' });
+    const listen = h('button', { type: 'button', onclick: () => play(name, from, to, true) });
+    const save = h('button', { type: 'button', class: 'primary', onclick: keep }, 'Зберегти обрізане');
+    const show = () => {
+      const g = canvas.getContext('2d');
+      g.clearRect(0, 0, canvas.width, canvas.height);
+      g.globalAlpha = 0.2;
+      paintWave(canvas, { peaks, seconds, span: seconds });
+      g.globalAlpha = 1;
+      g.clearRect((from / seconds) * canvas.width, 0, ((to - from) / seconds) * canvas.width, canvas.height);
+      paintWave(canvas, { peaks, seconds, span: seconds, at: from, a: from, b: to });
+      say.textContent = `Тягни краї до середини. Лишиться ${exact(to - from)} із ${exact(seconds)}. Збережеться окремий файл, а цілий запис нікуди не дінеться.`;
+      save.disabled = to - from > seconds - 0.005;
+    };
+    const change = (a, b) => ([from, to] = [a, b], show());
+    const edges = trimmer({ title: short, onmove: (a, b) => (part && stop(), change(a, b)), ondone: change });
+    async function keep() {
+      if (playing) stop();
+      save.disabled = true;
+      try {
+        const made = await recordings.trim(name, from, to);
+        state.close();
+        await load();
+        rows.find((r) => r.name === made.name)?.button.focus();
+      } catch (err) {
+        say.textContent = `Не вдалося зберегти: ${err.message.replace(/^Error invoking.*?Error: /, '')}`;
+        save.disabled = false;
+      }
+    }
+    state.head = (at) => head.style.setProperty('--at', String(at / seconds));
+    state.paint = (on) => {
+      head.hidden = !on;
+      listen.replaceChildren(icon(on ? 'stop' : 'play'), on ? 'Зупинити' : 'Послухати, що лишиться');
+    };
+    box.replaceChildren(h('div', { class: 'cutter-wave' }, canvas, head, edges.element), say, h('div', { class: 'row' }, listen, save, h('button', { type: 'button', onclick: () => state.close() }, 'Скасувати')));
+    edges.set({ from, to, seconds, offset: 0, span: seconds });
+    show();
+    state.paint(false);
+    edges.element.querySelector('.grip').focus();
   }
 
   function row({ name, seconds, time }) {
@@ -54,6 +129,7 @@ export function recordingsScreen(engine, go) {
       { class: 'recording', draggable: 'true', title: 'Можна перетягнути в іншу програму', ondragstart: (e) => (e.preventDefault(), recordings.drag(name)) },
       button,
       h('div', { class: 'recording-name' }, h('strong', {}, short), h('span', { class: 'muted' }, `${clock(seconds)} · ${day.format(time)}`), bar),
+      h('button', { type: 'button', 'aria-label': `Обрізати «${short}»`, title: 'Обрізати початок або кінець', onclick: () => openEditor(name, short, element) }, icon('cut'), 'Обрізати'),
       h('button', { type: 'button', onclick: () => recordings.reveal(name) }, icon('folder'), `Показати у ${PLACE}`),
       h('button', { type: 'button', class: 'round quiet', 'aria-label': `Викинути «${short}» у кошик`, title: 'У кошик', onclick: async () => (playing === name && stop(), await recordings.trash(name), load()) }, icon('trash')),
     );
@@ -62,6 +138,7 @@ export function recordingsScreen(engine, go) {
 
   async function load() {
     const found = await recordings.list();
+    editor?.close();
     rows = found.map(row);
     list.replaceChildren(
       ...(rows.length
@@ -88,7 +165,7 @@ export function recordingsScreen(engine, go) {
         step('Постав ритм', 'На екрані «Трек» вибери ритм і темп. Для першого разу бери повільніше.'),
         step('Знайди звук', 'На екрані «Звук». Записується вже оброблений: саме такий, як у навушниках.'),
         step('Запиши першу лінію', '«Трек» → «Записати лінію». Палички відлічать один такт, і грай, наприклад, акорди.'),
-        step('Додай ще одну', 'Кілька тактів акордів можна зациклити, а поверх записати соло. Невдалу лінію викинь і зіграй знову.'),
+        step('Додай ще одну', 'Кілька тактів акордів можна зациклити, а поверх записати соло. Зайве на краях обріж, невдалу лінію викинь і зіграй знову.'),
         step('Зведи в один файл', 'Барабани й усі лінії стануть одним WAV. Він з’явиться тут, на екрані «Записи».'),
       ),
       h('button', { type: 'button', class: 'primary', onclick: () => go('track') }, 'До трека'),
@@ -99,7 +176,7 @@ export function recordingsScreen(engine, go) {
   return {
     element,
     destroy() {
-      player.pause();
+      stop();
       engine.removeEventListener('saved', load);
     },
   };

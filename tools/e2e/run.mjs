@@ -42,7 +42,146 @@ async function takeLine(page, seconds, work) {
   await page.until(`document.querySelectorAll('.lane:not(.is-live)').length === ${lines + 1}`);
 }
 
+/** На яких секундах починаються удари. */
+function hitsOf(x, rate) {
+  const top = peak(x);
+  const starts = [];
+  for (let i = 0; i < x.length; i++) if (Math.abs(x[i]) > top * 0.3 && i - (starts.at(-1) ?? -rate) > 0.4 * rate) starts.push(i);
+  return starts.map((i) => i / rate);
+}
+const grip = (page, side) => page.run(`Number([...document.querySelectorAll('.grip.is-${side}')].find((g) => g.offsetParent).getAttribute('aria-valuenow'))`);
+
 const SCENES = {
+  async 'нові ефекти: кожен звучить у справжній апці'(page) {
+    await page.press('Увімкнути гітару');
+    await page.sees('Вимкнути гітару');
+    const levels = [];
+    for (const name of ['Космос', 'Хонкі-тонк', 'Рокабілі', 'Прибулець', 'Орган', 'Задом наперед', 'Стара платівка']) {
+      await page.press(name);
+      await page.until(`document.querySelector('h1').innerText === ${JSON.stringify(name)}`);
+      await sleep(250);
+      await page.run('__strum()');
+      await page.until('__loudness() > 0.02', 3000);
+      levels.push(name);
+    }
+    // Вимкнули гітару — довгий хвіст «Космосу» стихає, а не гуде далі.
+    await page.press('Космос');
+    await page.run('__strum()');
+    await sleep(800);
+    await page.press('Вимкнути гітару');
+    await page.until('__loudness() < 0.002', 9000);
+    return `${levels.length} звуків`;
+  },
+
+  async 'обрізати лінію: чути лише залишене, цілу можна повернути'(page) {
+    await page.press('Увімкнути гітару');
+    await page.sees('Вимкнути гітару');
+    await page.press('Панк');
+    await page.press('Трек');
+    await page.choose('Ритм', 'Лише лік'); // темп 100, доля 0,6 с, такт 2,4 с
+    await takeLine(page, 3.6, () => page.until('window.__roll').then(() => page.run(`for (let k = 0; k < 6; k++) __pluck(__roll.frame / __ctx.sampleRate + k * 0.6 + 0.01)`)));
+    await page.press('Барабани в треку');
+    const mix = async () => {
+      const old = await readdir(page.folder);
+      await page.press('Звести в один файл');
+      await page.sees('Готово:');
+      return readWav(path.join(page.folder, (await readdir(page.folder)).find((n) => n.endsWith('.wav') && !old.includes(n))));
+    };
+    await page.press('Обрізати лінію «Панк»');
+    await page.sees('Тягни краї хвилі');
+    const bars = Number(await page.run(`document.querySelector('.timeline').style.getPropertyValue('--bars')`));
+    assert.ok(bars > 0, 'лінійка тактів');
+    // Майже до третьої долі: має прилипнути рівно до неї (мить до «раз» у файлі — 0,25 с).
+    await page.dragEdge('from', (1.2 + 0.015) / (bars * 2.4));
+    const from = await grip(page, 'from');
+    const lead = from - 1.2;
+    assert.ok(lead > 0.02 && lead < 0.5, `початок на ${from}`);
+    await page.dragEdge('to', (3 - 0.015) / (bars * 2.4));
+    assert.ok(Math.abs((await grip(page, 'to')) - from - 1.8) < 0.011, 'лишилося рівно три долі');
+    await page.press('Готово');
+    const cut = await mix();
+    const hits = hitsOf(cut.left, cut.rate);
+    assert.equal(hits.length, 3, `ударів: ${hits.map((s) => s.toFixed(2))}`);
+    assert.ok(hits.every((s, k) => Math.abs(s - 1.2 - k * 0.6) < 0.06), `на своїх місцях: ${hits.map((s) => s.toFixed(2))}`);
+    assert.ok(Math.abs(cut.left.length / cut.rate - 3) < 0.02, `файл кінчається на правому краю: ${(cut.left.length / cut.rate).toFixed(2)} с`);
+    // Пам'ятаємо після перезапуску, стрілка рухає по 10 мс, цілу повертаємо однією кнопкою.
+    await page.send('Page.reload');
+    await page.until(`document.querySelector('.tab')`);
+    await page.press('Трек');
+    await page.until(`document.querySelector('.lane:not(.is-live) .cut') && !document.querySelector('.cut').disabled`);
+    await page.press('Обрізати лінію «Панк»');
+    assert.ok(Math.abs((await grip(page, 'from')) - from) < 0.011);
+    await page.run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
+    assert.ok(Math.abs((await grip(page, 'from')) - from - 0.01) < 0.006, 'стрілка');
+    await page.press('Повернути цілу');
+    assert.equal(await grip(page, 'from'), 0);
+    await page.run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await page.press('Готово').catch(() => {});
+    const whole = await mix();
+    assert.equal(hitsOf(whole.left, whole.rate).length, 6, 'ціла знову звучить уся');
+    return `удари на ${hits.map((s) => s.toFixed(2)).join(', ')} с`;
+  },
+
+  async 'обрізати зациклену лінію: коло підлаштовується й грає далі'(page) {
+    await page.press('Увімкнути гітару');
+    await page.sees('Вимкнути гітару');
+    await page.press('Панк');
+    await page.press('Трек');
+    await page.choose('Ритм', 'Панк'); // темп 176, такт 1,36 с
+    await takeLine(page, 4.1, () => page.run(`__strum('power')`).then(() => sleep(1300)).then(() => page.run(`__strum('power')`)));
+    await page.press('Зациклити лінію «Панк»');
+    const turn = `document.querySelector('.lane-loop select').value`;
+    assert.equal(await page.run(turn), '3');
+    await page.press('Барабани в треку');
+    await page.press('Слухати трек');
+    await sleep(800);
+    await page.press('Обрізати лінію «Панк»');
+    const bars = Number(await page.run(`document.querySelector('.timeline').style.getPropertyValue('--bars')`));
+    await page.dragEdge('from', 1 / bars); // без першого такту
+    await page.press('Готово');
+    assert.equal(await page.run(turn), '2', 'коло коротшає на такт');
+    await sleep(5000);
+    assert.ok((await page.run('__loudness()')) > 0.02, 'коло грає далі');
+    await page.press('Зупинити трек');
+  },
+
+  async 'обрізати запис: окремий файл, цілий лишається'(page) {
+    await page.press('Послухати приклад');
+    await page.press('Записати');
+    await page.sees('Зупинити запис');
+    await sleep(2500);
+    await page.press('Зупинити запис');
+    await page.sees('Збережено.');
+    await page.press('Послухати й забрати файл');
+    const [whole] = await recorded(page);
+    const seconds = whole.left.length / whole.rate;
+    assert.ok(seconds > 2.4, `записано ${seconds.toFixed(2)} с`);
+    await page.press('Обрізати «Кришталь»');
+    await page.sees('Збережеться окремий файл');
+    assert.ok(await page.run(`[...document.querySelectorAll('button')].find((b) => b.innerText === 'Зберегти обрізане').disabled`), 'поки не різали, зберігати нічого');
+    await page.dragEdge('from', 0.25);
+    await page.dragEdge('to', 0.75);
+    const [from, to] = [await grip(page, 'from'), await grip(page, 'to')];
+    assert.ok(Math.abs(from - seconds * 0.25) < 0.03 && Math.abs(to - seconds * 0.75) < 0.03, `${from}…${to} із ${seconds}`);
+    // Послухати: грає саме обране й само зупиняється.
+    await page.press('Послухати, що лишиться');
+    await page.until(`!document.querySelector('.cutter-head').hidden && Number(document.querySelector('.cutter-head').style.getPropertyValue('--at')) > 0.4`);
+    await page.sees('Послухати, що лишиться', 4000);
+    await page.press('Зберегти обрізане');
+    await page.until(`document.querySelectorAll('.recording').length === 2`);
+    await page.sees('обрізано');
+    const names = (await readdir(page.folder)).filter((n) => n.endsWith('.wav'));
+    const cut = await readWav(path.join(page.folder, names.find((n) => n.includes('обрізано'))));
+    const still = await readWav(path.join(page.folder, names.find((n) => !n.includes('обрізано'))));
+    assert.equal(still.left.length, whole.left.length, 'цілий запис не змінився');
+    assert.ok(Math.abs(cut.left.length / cut.rate - (to - from)) < 0.011);
+    const at = Math.round(from * whole.rate);
+    let best = Infinity;
+    for (let shift = -300; shift <= 300 && best > 1e-7; shift++) best = Math.min(best, rms(cut.left.subarray(9600, 19200).map((v, i) => v - whole.left[at + shift + 9600 + i])));
+    assert.ok(best < 1e-6, 'звук той самий семпл у семпл');
+    return `${seconds.toFixed(2)} с → ${(to - from).toFixed(2)} с`;
+  },
+
   async 'гітара з кабелю звучить одразу, без запитань'(page) {
     await page.press('Увімкнути гітару');
     await page.sees('Вимкнути гітару');

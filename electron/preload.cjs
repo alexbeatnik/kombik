@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('desktop', {
     piece: (samples) => ipcRenderer.send('recording:piece', samples),
     stop: () => ipcRenderer.invoke('recording:stop'),
     list: () => ipcRenderer.invoke('recording:list'),
+    peaks: (name, count) => ipcRenderer.invoke('recording:peaks', name, count),
+    trim: (name, from, to) => ipcRenderer.invoke('recording:trim', name, from, to),
     reveal: (name, track) => ipcRenderer.invoke('recording:reveal', name, track),
     trash: (name, track) => ipcRenderer.invoke('recording:trash', name, track),
     trashTrack: (track) => ipcRenderer.invoke('track:trash', track),

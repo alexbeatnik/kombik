@@ -1,8 +1,29 @@
-// Зациклена лінія: кілька цілих тактів, що повторюються без шва.
+// Обрізана й зациклена лінія: кілька цілих тактів, що повторюються без шва.
 
 import { LEAD } from './tracks.js';
 
 const SEAM = 0.08; // секунд, за які кінець кола переходить у початок
+
+export const EDGE = 0.02; // секунд, за які звук наростає перед обрізаним початком і стихає перед кінцем
+
+/**
+ * Лишити звук від from до to (секунди файлу), решта — тиша. Те, що повернемо, починається із секунди origin.
+ * Наростає ще перед самим краєм: удар просто на рисці не втрачає початку.
+ */
+export function trimmed(channels, rate, { from, to, origin }) {
+  const length = channels[0].length;
+  const [a, b, o] = [from, to, origin].map((s) => Math.min(length, Math.round(s * rate)));
+  const edge = Math.round(EDGE * rate);
+  return channels.map((x) => {
+    const out = new Float32Array(Math.max(1, b - o));
+    for (let i = Math.max(o, a && a - edge); i < b; i++) {
+      const rise = a ? Math.min(1, (i - a + edge) / edge) : 1;
+      const fall = b < length ? Math.min(1, (b - i) / edge) : 1;
+      out[i - o] = x[i] * rise * fall;
+    }
+    return out;
+  });
+}
 
 /**
  * channels — звук лінії, seconds — довжина кола. Повертає { channels, from, to }: спершу LEAD секунд заспіву,

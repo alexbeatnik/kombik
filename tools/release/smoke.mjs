@@ -55,7 +55,7 @@ const until = async (expression, what) => {
 };
 const press = async (text) => {
   const done = await run(`(() => { const b = [...document.querySelectorAll('button')].find((b) => !b.disabled && b.checkVisibility() && (b.innerText.trim() === ${JSON.stringify(text)} || b.ariaLabel === ${JSON.stringify(text)})); b?.click(); return Boolean(b); })()`);
-  if (!done) fail(`Немає кнопки «${text}»`);
+  if (!done) fail(`Немає кнопки «${text}». На екрані: ${await run("document.body.innerText.slice(-300)")}`);
 };
 const sees = (text) => until(`document.body.innerText.includes(${JSON.stringify(text)})`, `«${text}»`);
 
@@ -68,6 +68,7 @@ await press('Барабани');
 await press('Послухати приклад');
 await sleep(500);
 await press('Записати');
+await sees('Зупинити запис'); // найперший запуск свіжої збірки буває повільний: запис чекає на звук
 await sleep(4000);
 await press('Зупинити запис');
 await sees('Збережено');

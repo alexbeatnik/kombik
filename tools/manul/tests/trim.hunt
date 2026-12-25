@@ -1,0 +1,55 @@
+@title: обрізання й нові ефекти
+@context: Новачок пробує «Космос» і «Хонкі-тонк», записує гру, обрізає запис, а потім обрізає лінію трека й повертає її цілою.
+@tags: smoke
+@import: * from '../lib/env.hunt'
+
+STEP 1: Нові звуки
+    USE Тестова гітара.Fresh
+    CLICK the 'Хонкі-тонк' button
+    VERIFY that 'Розстроєне піаніно із салуну. Грай коротко' is present
+    CLICK the 'Космос' button
+    VERIFY that 'Кожна нота розцвітає вгорі хором' is present
+    CLICK the 'Послухати приклад' button
+    WAIT FOR 'Вихід: звучить' to be visible
+
+STEP 2: Записати й обрізати запис
+    CLICK the 'Записати' button
+    WAIT FOR '0:02' to be visible
+    CLICK the 'Зупинити запис' button
+    WAIT FOR 'Збережено.' to be visible
+    CLICK the 'Послухати й забрати файл' button
+    CLICK the 'Обрізати «Космос»' button
+    WAIT FOR 'Збережеться окремий файл' to be visible
+    PRESS Shift+ArrowRight
+    PRESS Shift+ArrowRight
+    CLICK the 'Зберегти обрізане' button
+    WAIT FOR 'Космос обрізано' to be visible
+
+STEP 3: Записати лінію
+    CLICK the 'Трек' button
+    CLICK the 'Увімкнути гітару' button
+    WAIT FOR 'Вимкнути гітару' to be visible
+    CLICK the 'Записати лінію' button
+    WAIT FOR 'Грай!' to be visible
+    USE Тестова гітара.Strum
+    WAIT FOR '0:03' to be visible
+    CLICK the 'Зупинити запис' button
+    WAIT FOR 'Зациклити' to be visible
+
+STEP 4: Обрізати лінію й повернути цілу
+    CLICK the 'Обрізати лінію «Космос»' button
+    VERIFY that 'Тягни краї хвилі' is present
+    VERIFY that 'Повернути цілу' is DISABLED
+    PRESS Shift+ArrowRight
+    VERIFY that 'Повернути цілу' is ENABLED
+    CLICK the 'Повернути цілу' button
+    VERIFY that 'Повернути цілу' is DISABLED
+    CLICK the 'Готово' button
+    VERIFY that 'Тягни краї хвилі' is NOT present
+
+STEP 5: Прибрати за собою
+    CLICK the 'Викинути трек' button
+    CLICK the 'Так, викинути' button
+    WAIT FOR 'Ліній ще немає' to be visible
+
+DONE.

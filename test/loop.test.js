@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loopOffset, makeLoop } from '../app/src/loop.js';
+import { EDGE, loopOffset, makeLoop, trimmed } from '../app/src/loop.js';
 import { mixdown } from '../app/src/mixdown.js';
-import { barOf, completeTrack, cycleOf, isEndless, LEAD, levelGain, lineStart, mixBars, newTrack, planOf, trackBars, wholeBars } from '../app/src/tracks.js';
+import { barOf, completeTrack, cutLine, cycleOf, firstBar, isEndless, LEAD, levelGain, lineStart, mixBars, newTrack, planOf, trackBars, trackSeconds, wholeBars } from '../app/src/tracks.js';
 import { RATE } from '../test-support/sound.js';
 
 const line = (extra) => ({ id: 'a', file: 'a.wav', title: 'Рок', at: 0, seconds: 8 + LEAD, shift: 0, level: 70, mute: false, loop: 0, ...extra });
@@ -70,4 +70,51 @@ test('зведення: кожен повтор рівно на рисці та�
   assert.equal(hits.length, bars);
   hits.forEach((at, i) => assert.ok(Math.abs(at - i * bar * RATE) <= 1, `повтор ${i}`));
   assert.ok(left.length < (bars * bar + 0.01) * RATE);
+});
+
+test('обрізана лінія: лишається на своєму місці, край не клацає, удар на рисці цілий', () => {
+  const wave = new Float32Array(4 * RATE).fill(0.5);
+  const [x] = trimmed([wave], RATE, { from: 1, to: 3, origin: 1 - EDGE });
+  assert.equal(x.length, Math.round((2 + EDGE) * RATE));
+  assert.equal(x[Math.round(EDGE * RATE)], 0.5, 'з першого ж семпла після краю — повна гучність');
+  assert.ok(x[0] < 0.01 && Math.abs(x.at(-1)) < 0.01);
+  assert.ok(x.every((v, i) => !i || Math.abs(v - x[i - 1]) < 0.001), 'без стрибків');
+  assert.deepEqual([...trimmed([wave], RATE, { from: 0, to: Infinity, origin: 0 })[0].slice(0, 3)], [0.5, 0.5, 0.5], 'необрізаного краю не чіпаємо');
+  // Музичне місце те саме: зведений удар на 2-й секунді там і лишається.
+  const file = new Float32Array(4 * RATE);
+  file[Math.round((LEAD + 2) * RATE)] = 1;
+  const t = track([line({ seconds: 4, from: 1.5 })]);
+  const [cut] = trimmed([file], RATE, { from: 1.5, to: 4, origin: 1.5 - EDGE });
+  const { left } = mixdown({ plan: { ...planOf(t), gain: 0 }, kit: {}, bars: 2, barSeconds: 2, rate: RATE, lines: [{ left: cut, right: cut, start: lineStart(t.lines[0]) + 1.5 - EDGE, gain: 1 }] });
+  assert.ok(left[2 * RATE] > 0.5);
+});
+
+test('обрізана лінія коротшає в треку, а повернута — знову ціла', () => {
+  const t = track([line()]); // 4 такти
+  const cut = (from, to, extra) => ({ ...t.lines[0], ...extra, ...cutLine(t, { ...t.lines[0], ...extra }, from, to) });
+  const short = cut(0, 4 + LEAD);
+  assert.equal(trackBars({ ...t, lines: [short] }), 2);
+  assert.equal(trackSeconds({ ...t, lines: [short] }), 4);
+  assert.deepEqual(cutLine(t, short, 0, 8 + LEAD), { from: 0, to: 0 });
+  assert.deepEqual(cutLine(t, t.lines[0], 3, 3.01), { from: 0, to: 0 }, 'майже нічого не лишилося: краще ціла');
+  assert.deepEqual(completeTrack({ id: 1, folder: 'а', lines: [{ ...short, from: -5, to: 99 }] }).lines.map((l) => [l.from, l.to]), [[0, 8 + LEAD]]);
+});
+
+test('обрізане коло: крутяться лише ті такти, що лишилися', () => {
+  const t = track([line({ loop: 4 })]);
+  const l = { ...t.lines[0], ...cutLine(t, t.lines[0], LEAD + 2, 6 + LEAD) }; // без першого й останнього такту
+  assert.deepEqual([firstBar(t, l), l.loop], [1, 2]);
+  assert.deepEqual(cycleOf({ ...t, lines: [l] }), { start: 1, bars: 2 });
+  assert.equal(trackBars({ ...t, lines: [l], bars: 0 }), 3);
+  assert.equal(cutLine(t, { ...t.lines[0], loop: 2 }, 0, 6 + LEAD).loop, 2, 'власний вибір довжини лишається');
+  assert.equal(cutLine(t, { ...t.lines[0], loop: 2 }, 0, 2 + LEAD).loop, 1, 'але не довше за те, що лишилося');
+  // Удари на кожному такті різної сили: у колі мають бути лише другий і третій.
+  const file = new Float32Array(Math.round((8 + LEAD) * RATE));
+  [0.1, 0.2, 0.3, 0.4].forEach((v, i) => (file[Math.round((LEAD + 2 * i) * RATE)] = v));
+  const origin = firstBar(t, l) * 2;
+  const { channels: [x], from, to } = makeLoop(trimmed([file], RATE, { from: l.from, to: l.to, origin }), RATE, 4);
+  const { left } = mixdown({ plan: { ...planOf(t), gain: 0 }, kit: {}, bars: 9, barSeconds: 2, rate: RATE, lines: [{ left: x, right: x, start: lineStart(l) + origin, gain: 1, end: 18, loop: { from, to, seconds: 4 } }] });
+  const hits = [...left.keys()].filter((i) => left[i] > 0.05);
+  assert.deepEqual(hits.map((i) => Math.round((i / RATE) * 100) / 100), [2, 4, 6, 8, 10, 12, 14, 16]);
+  assert.ok(Math.abs(left[hits[1]] / left[hits[0]] - 1.5) < 0.01);
 });

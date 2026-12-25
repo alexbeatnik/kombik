@@ -158,7 +158,6 @@ export async function launch({ panel = false, port = 0, shots = null } = {}) {
   await send('Runtime.addBinding', { name: '__reload' });
   if (panel) await send('Page.addScriptToEvaluateOnNewDocument', { source: TEST_PANEL });
   await send('Page.reload');
-  await sleep(600);
 
   const page = {
     base,
@@ -189,6 +188,14 @@ export async function launch({ panel = false, port = 0, shots = null } = {}) {
     /** Поставити повзунок чи ручку: label — підпис, block — у якій педалі. */
     slide: (label, value, within = 'body') =>
       page.run(`(() => { const i = document.querySelector(${JSON.stringify(within)}).querySelector('input[aria-label=${JSON.stringify(label)}]'); i.value = ${value}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`),
+    /** Потягнути справжньою мишею край обрізання: side — from чи to, part — куди, частка ширини (0…1). */
+    async dragEdge(side, part) {
+      const [x, y, end] = await page.run(`(() => { const e = [...document.querySelectorAll('.grip.is-${side}')].find((g) => g.offsetParent); e.scrollIntoView({ block: 'center' }); const a = e.getBoundingClientRect(); const box = e.parentElement; const x = a.x + a.width / 2; return [x, a.y + a.height / 2, x + (${part} - Number(box.style.getPropertyValue('--${side}'))) * box.clientWidth]; })()`);
+      const mouse = (type, at, buttons) => send('Input.dispatchMouseEvent', { type, x: at, y, button: 'left', buttons, clickCount: 1 });
+      await mouse('mousePressed', x, 1);
+      for (const step of [0.3, 0.7, 1]) await mouse('mouseMoved', x + (end - x) * step, 1);
+      await mouse('mouseReleased', end, 0);
+    },
     /** Знімок вікна. */
     async shot(name, dark = false) {
       if (!shots) return;
@@ -214,5 +221,7 @@ export async function launch({ panel = false, port = 0, shots = null } = {}) {
       await rm(profile, { recursive: true, force: true });
     },
   };
+  // Підставна гітара є лише в перезавантаженій сторінці, тож старої за нову не сплутати.
+  await page.until(`window.__strum && document.querySelector('.tab')`, 15000);
   return page;
 }

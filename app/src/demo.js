@@ -33,6 +33,12 @@ const RIFFS = {
   riff: () => line(0, 0.2, [40, 40, { m: 52 }, 40, 50, 52, { m: 55, d: 2 }, null, 40, 40, 52, 40, 50, { m: 47, d: 2 }, null, 45, 40, 40, 52, 40, 50, 52, { m: 55, d: 2 }, null]).concat(strum(4.8, [0, 2, 2, 1, 0, 0], 1.4)),
   power: () => [0, 0.3, 0.6, 1.05, 1.35].flatMap((t) => strum(t, power(0), 0.28)).concat([1.8, 2.1, 2.4, 2.85].flatMap((t) => strum(t, power(3), 0.28)), [3.3, 3.6].flatMap((t) => strum(t, power(5), 0.28)), strum(3.9, power(0), 2)),
   metal: () => [0, 0.14, 0.28, 0.56, 0.7, 0.84, 1.12, 1.26, 2.24, 2.38, 2.52, 2.8, 2.94, 3.08].flatMap((t) => strum(t, [0, 2, null, null, null, null], 0.13, { gain: 1.1, mute: true })).concat(strum(0.42, power(3), 0.13), strum(1.4, power(5), 0.7), strum(2.66, power(3), 0.13), strum(3.36, power(1), 0.6), strum(4, power(0), 1.8)),
+  // Салун: бас і акорд навперемін, а наприкінці пробіжка.
+  saloon: () => {
+    const pair = (at, bass, chord) => [{ at, midi: bass, dur: 0.2, gain: 0.95, mute: false }, ...strum(at + 0.21, chord, 0.17, { gain: 0.85, gap: 0.003 })];
+    const [c, f, g] = [[null, null, null, 0, 1, 0], [null, null, null, 2, 1, 1], [null, null, null, 0, 0, 1]];
+    return [[48, c], [43, c], [48, c], [52, c], [53, f], [48, f], [50, g], [43, g]].flatMap(([bass, chord], i) => pair(i * 0.42, bass, chord)).concat(line(3.36, 0.14, [72, 71, 72, 69, 67, 69, 67, 64, { m: 60, d: 2 }]), strum(4.76, [null, 3, 2, 0, 1, 0], 1.4, { gap: 0.02 }));
+  },
   funk: () => [0, 0.32, 0.48, 0.96, 1.28, 1.6, 1.76, 2.24, 2.56, 2.88, 3.04, 3.52, 3.84].flatMap((t, i) => strum(t, [null, null, null, 7, 8, 7], i % 3 === 2 ? 0.28 : 0.1, { gain: i % 2 ? 0.75 : 1, up: i % 2 === 1, gap: 0.004 })).concat(line(4.16, 0.16, [57, 60, 62, { m: 64, d: 6 }])),
 };
 

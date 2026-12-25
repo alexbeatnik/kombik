@@ -32,6 +32,14 @@ function completeDrums(d = {}) {
   };
 }
 
+/** Що лишили від лінії, секунди її файлу: from — звідки, to — доки; 0 — до кінця. */
+export const SHORTEST = 0.1;
+function cutOf(l) {
+  const seconds = number(l.seconds, 0, 36000, 0);
+  const [from, to] = [number(l.from, 0, seconds, 0), number(l.to, 0, seconds, 0)];
+  return (to || seconds) - from < SHORTEST ? { from: 0, to: 0 } : { from, to };
+}
+
 /** Зі збереженого, хай навіть зіпсованого, зробити справний трек. Без назви чи теки — null. */
 export function completeTrack(t) {
   const folder = cleanName(t?.folder ?? '', '');
@@ -47,6 +55,7 @@ export function completeTrack(t) {
     lines: (Array.isArray(t.lines) ? t.lines : [])
       .filter((l) => l?.id && typeof l.file === 'string' && l.file)
       .map((l) => ({
+        ...cutOf(l),
         id: String(l.id), file: l.file, title: String(l.title || 'Гітара'),
         at: number(l.at, 0, 36000, 0), // з якої секунди музики
         seconds: number(l.seconds, 0, 36000, 0),
@@ -75,13 +84,28 @@ export const barOf = (track) => barSeconds(rhythmOf(track.drums.rhythm).beats, t
 /** Коли в музиці звучить перший семпл файлу лінії, секунди. Може бути й перед початком. */
 export const lineStart = (line) => line.at - LEAD + line.shift / 1000;
 
+/** Коли в музиці лінія стихає, з огляду на обрізане. */
+export const lineEnd = (line) => lineStart(line) + (line.to || line.seconds);
+/** З якого свого такту крутиться зациклена лінія: якщо початок відрізано, перші такти вже ні до чого. */
+export const firstBar = (track, line) => Math.max(0, Math.floor(((line.from || 0) - LEAD) / barOf(track) + 0.12));
+
 /** Скільки цілих тактів у зіграному: зупинити запис точно на рисці нікому не вдається. */
-export const wholeBars = (track, line) => Math.min(MOST, Math.max(1, Math.round((lineStart(line) + line.seconds - line.at) / barOf(track))));
+export const wholeBars = (track, line) => Math.min(MOST, Math.max(1, Math.round((lineEnd(line) - line.at) / barOf(track)) - firstBar(track, line)));
+
+/** Обрізати лінію: повертає зміни. Коло підлаштовується, якщо людина не вибрала його довжину сама. */
+export function cutLine(track, line, from, to) {
+  const cut = cutOf({ seconds: line.seconds, from, to: to >= line.seconds - 0.005 ? 0 : to });
+  if (!line.loop) return cut;
+  const [before, now] = [line, { ...line, ...cut }].map((l) => wholeBars(track, l));
+  return { ...cut, loop: line.loop > before ? line.loop : line.loop === before ? now : Math.min(line.loop, now) };
+}
 
 const heard = (track) => track.lines.filter((l) => !l.mute);
 const loops = (track) => heard(track).filter((l) => l.loop);
+/** З якого такту трека крутиться коло. */
+const loopFrom = (track, l) => Math.round(l.at / barOf(track)) + firstBar(track, l);
 /** Коли закінчується те, що грає один раз, секунди. */
-export const trackSeconds = (track) => heard(track).reduce((m, l) => (l.loop ? m : Math.max(m, lineStart(l) + l.seconds)), 0);
+export const trackSeconds = (track) => heard(track).reduce((m, l) => (l.loop ? m : Math.max(m, lineEnd(l))), 0);
 /** Чути лише зациклене, і кінця не призначено: грає, доки не зупинять. */
 export const isEndless = (track) => !track.bars && loops(track).length > 0 && !trackSeconds(track);
 
@@ -89,7 +113,7 @@ export const isEndless = (track) => !track.bars && loops(track).length > 0 && !t
 export function trackBars(track) {
   if (track.bars && loops(track).length) return track.bars;
   const once = Math.ceil(trackSeconds(track) / barOf(track) - 0.12);
-  return Math.max(1, once, ...loops(track).map((l) => Math.round(l.at / barOf(track)) + l.loop)); // коло має прозвучати хоч раз
+  return Math.max(1, once, ...loops(track).map((l) => loopFrom(track, l) + l.loop)); // коло має прозвучати хоч раз
 }
 
 /** Для нескінченного трека: { start, bars } — з якого такту крутяться всі кола і через скільки все збігається. */
@@ -98,7 +122,7 @@ export function cycleOf(track, least = 1) {
   const common = (a, b) => (b ? common(b, a % b) : a);
   let bars = all.reduce((m, l) => (m * l.loop) / common(m, l.loop), 1);
   if (bars > MOST) bars = Math.max(...all.map((l) => l.loop));
-  return { start: Math.max(0, ...all.map((l) => Math.round(l.at / barOf(track)))), bars: bars * Math.ceil(least / bars) };
+  return { start: Math.max(0, ...all.map((l) => loopFrom(track, l))), bars: bars * Math.ceil(least / bars) };
 }
 
 /** Скільки тактів зводити у файл. Нескінченному даємо щонайменше шістнадцять. */

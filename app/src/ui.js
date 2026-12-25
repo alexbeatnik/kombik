@@ -24,6 +24,7 @@ const ICONS = {
   sound: 'M4 9.5v5h4l5 4v-13l-5 4zM16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',
   mute: 'M4 9.5v5h4l5 4v-13l-5 4zM17 9.5l5 5M22 9.5l-5 5',
   loop: 'M17 3l3.5 3.5L17 10M3.5 11V9.5a3 3 0 0 1 3-3h14M7 21l-3.5-3.5L7 14M20.5 13v1.5a3 3 0 0 1-3 3h-14',
+  cut: 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12',
   drum: 'M4 9c0 1.7 3.6 3 8 3s8-1.3 8-3-3.6-3-8-3-8 1.3-8 3zM4 9v7c0 1.7 3.6 3 8 3s8-1.3 8-3V9M14 8l6-5',
 };
 const SOLID = ['play', 'stop', 'record'];
@@ -64,5 +65,11 @@ export function picker(label, onchange) {
   };
 }
 
+/** 4.25 -> «4,3 с», 75.2 -> «1:15,2» */
+export function exact(seconds) {
+  const s = Math.round(seconds * 10) / 10;
+  const rest = (s % 60).toFixed(1).replace('.', ',');
+  return s < 60 ? `${rest} с` : `${Math.floor(s / 60)}:${rest.padStart(4, '0')}`;
+}
 /** 75 -> «1:15» */
 export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;

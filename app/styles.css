@@ -256,8 +256,13 @@ input[type='range'] { accent-color: var(--action); }
 .talk { font-size: 12.5px; line-height: 1.32; min-height: 2.64em; text-wrap: pretty; }
 
 /* Педалі: колір — це яка саме педаль, як на справжній дошці. */
-.pedals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.pedals.after { grid-template-columns: 0.94fr 1.32fr 1fr 0.8fr; }
+.pedals { display: grid; gap: 12px; }
+.pedals.before { grid-template-columns: 0.8fr 0.95fr 0.95fr 1.1fr 1.24fr; }
+.pedals.after { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.pedals.after .pedal { grid-column: span 6; }
+.pedals.after .pedal[data-pedal='mod'] { grid-column: span 5; }
+.pedals.after .pedal[data-pedal='delay'] { grid-column: span 4; }
+.pedals.after .pedal[data-pedal='reverb'] { grid-column: span 3; }
 .pedal {
   --case: #4d5b66;
   --knob-track: #ffffff3d;
@@ -275,6 +280,7 @@ input[type='range'] { accent-color: var(--action); }
 }
 .pedal[data-pedal='comp'] { --case: #2a62a3; }
 .pedal[data-pedal='wah'] { --case: #6d4796; }
+.pedal[data-pedal='octave'] { --case: #8a3a63; }
 .pedal[data-pedal='drive'] { --case: #1f7350; }
 .pedal[data-type='dist'] { --case: #ab4a12; }
 .pedal[data-type='fuzz'] { --case: #a32c45; }
@@ -283,8 +289,18 @@ input[type='range'] { accent-color: var(--action); }
 .pedal[data-type='flanger'] { --case: #7b3f8c; }
 .pedal[data-type='phaser'] { --case: #a04d10; }
 .pedal[data-type='tremolo'] { --case: #2c7460; }
+.pedal[data-type='vibrato'] { --case: #3f5fa8; }
+.pedal[data-type='rotor'] { --case: #7a4a26; }
+.pedal[data-type='honky'] { --case: #9b2f2f; }
+.pedal[data-pedal='odd'] { --case: #3d7a1e; }
+.pedal[data-type='bits'] { --case: #5a4fa3; }
+.pedal[data-type='vinyl'] { --case: #3a3a3f; }
 .pedal[data-pedal='delay'] { --case: #7c6113; }
+.pedal[data-type='tape'] { --case: #8a5a14; }
+.pedal[data-type='reverse'] { --case: #6a3f7d; }
 .pedal[data-pedal='reverb'] { --case: #51606d; }
+.pedal[data-type='spring'] { --case: #2f6d6a; }
+.pedal[data-type='cosmos'] { --case: #2d2f7d; }
 .pedal.is-off { --case: var(--sheet); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); --knob-track: var(--line); --knob-value: var(--line-strong); --knob-cap: var(--line-strong); --knob-mark: var(--sheet); }
 .pedal.is-off .controls { opacity: 0.75; }
 .pedal-head { position: relative; display: flex; align-items: center; gap: 9px; min-height: 26px; }
@@ -452,10 +468,27 @@ input.track-name:focus { background: var(--sheet); }
 .lane-top button.round { width: 32px; min-height: 32px; }
 .lane-knobs { display: flex; align-items: center; gap: 10px; }
 .lane-knobs input { flex: 1; min-width: 0; margin: 0; }
-.lane-loop { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.lane-loop { display: flex; align-items: center; gap: 6px; min-height: 30px; }
 .loop, .lane-loop select { min-height: 28px; font-size: 13px; padding-left: 9px; }
 .lane-loop select { width: auto; }
-.loop .icon { width: 16px; }
+.loop .icon, .cut .icon { width: 16px; }
+.cut { padding-left: 9px; }
+.cut.is-small { padding: 0 6px; }
+.cut.is-small span { display: none; }
+.lane-loop button { min-height: 28px; font-size: 13px; }
+.lane.is-cutting { border-color: var(--action); }
+
+/* Обрізання: дві ручки на краях хвилі */
+.trimmer { position: absolute; inset: 0; --from: 0; --to: 1; }
+.grip { position: absolute; top: 0; bottom: 0; width: 15px; background: var(--action); cursor: ew-resize; touch-action: none; }
+.grip::after { content: ''; position: absolute; inset: calc(50% - 10px) 6px; border-left: 1.5px solid var(--on-action); border-right: 1.5px solid var(--on-action); }
+.grip.is-from { left: max(0px, calc(var(--from) * 100% - 15px)); border-radius: 7px 0 0 7px; }
+.grip.is-to { right: max(0px, calc((1 - var(--to)) * 100% - 15px)); border-radius: 0 7px 7px 0; }
+.grip:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.cutter { display: grid; gap: 10px; padding: 14px; border-radius: 12px; background: var(--sheet); border: 1px solid var(--action); }
+.cutter-wave { position: relative; height: 110px; border-radius: 8px; overflow: hidden; background: var(--tint); color: var(--action); }
+.cutter-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cutter-head { --at: 0; position: absolute; top: 0; bottom: 0; left: calc(var(--at) * 100%); width: 2px; background: var(--record); z-index: 1; }
 .loop[aria-pressed='true'] { background: var(--action); color: var(--on-action); border-color: transparent; }
 .shift { display: flex; align-items: center; gap: 2px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .shift output { min-width: 52px; text-align: center; }
@@ -494,7 +527,9 @@ button.nudge { min-height: 26px; padding: 0 8px; border-radius: 7px; }
 
 @media (max-width: 1120px) {
   .sound-screen { grid-template-columns: 188px minmax(0, 1fr); }
-  .pedals, .pedals.after { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pedals.before { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .pedals.before .pedal { grid-column: span 2; }
+  .pedals.before .pedal:nth-child(n + 4) { grid-column: span 3; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #recorder { grid-template-columns: auto 46px minmax(40px, 1fr) auto minmax(0, 200px) 140px; gap: 12px; }
   .machine { grid-template-columns: minmax(0, 1fr); }

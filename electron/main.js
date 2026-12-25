@@ -100,6 +100,8 @@ ipcMain.on('recording:piece', async (event, samples) => {
 });
 ipcMain.handle('recording:stop', () => recordings.stop());
 ipcMain.handle('recording:list', () => recordings.list());
+ipcMain.handle('recording:peaks', (_event, name, count) => recordings.peaks(name, count));
+ipcMain.handle('recording:trim', (_event, name, from, to) => recordings.trim(name, from, to));
 ipcMain.handle('recording:reveal', async (_event, name, track) => {
   const file = recordings.locate(name, track);
   if (file) return shell.showItemInFolder(file);

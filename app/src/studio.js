@@ -2,9 +2,9 @@
 
 import { compute } from './compute.js';
 import { store } from './store.js';
-import { loopOffset, makeLoop } from './loop.js';
+import { EDGE, loopOffset, makeLoop, trimmed } from './loop.js';
 import { LINE_FADE } from './mixdown.js';
-import { barOf, isEndless, LEAD, levelGain, lineStart, mixBars, planOf, trackBars, trackSeconds, wholeBars } from './tracks.js';
+import { barOf, cutLine, firstBar, isEndless, LEAD, levelGain, lineStart, mixBars, planOf, trackBars, trackSeconds, wholeBars } from './tracks.js';
 
 const TAIL = 2.2; // секунд після кінця: дозвучати тарілці
 const FADE = 0.004;
@@ -119,7 +119,7 @@ export class Studio {
   editLine(id, patch) {
     store.editLine(id, patch);
     const line = this.track.lines.find((l) => l.id === id);
-    if ('shift' in patch || 'loop' in patch) this.#place(line);
+    if (['shift', 'loop', 'from', 'to'].some((key) => key in patch)) this.#place(line);
     const now = this.playing.get(id);
     now?.gain.gain.setTargetAtTime(line.mute ? 0 : levelGain(line.level), this.engine.ctx.currentTime, 0.02);
     // Затримка пристрою щоразу та сама: наступну лінію одразу поставимо так само.
@@ -132,6 +132,11 @@ export class Studio {
   toggleLoop(id) {
     const line = this.track.lines.find((l) => l.id === id);
     this.editLine(id, { loop: line.loop ? 0 : wholeBars(this.track, line) });
+  }
+
+  /** Лишити від лінії шматок від from до to секунд. Файл цілий, тож межі можна розсунути назад. */
+  cut(id, from, to) {
+    this.editLine(id, cutLine(this.track, this.track.lines.find((l) => l.id === id), from, to));
   }
 
   /** Де закінчити трек, тактів; 0 — вирішить сам. */
@@ -157,20 +162,29 @@ export class Studio {
 
   // ——— Грати ———
 
-  /** Звук лінії, готовий грати: звичайний або зациклений. */
+  /** Звук лінії, готовий грати: обрізаний, а за потреби й зациклений. origin — з якої секунди файлу він починається. */
   #cut(line) {
     const sound = this.sounds.get(line.id);
     if (!sound?.buffer) return null;
-    if (!line.loop) return { buffer: sound.buffer, channels: sound.channels };
+    if (!line.loop && !line.from && !line.to) return { buffer: sound.buffer, channels: sound.channels, origin: 0 };
     const { sampleRate: rate } = sound.buffer;
-    const seconds = line.loop * barOf(this.track);
-    if (sound.loop?.seconds !== seconds) {
-      const { channels, from, to } = makeLoop(sound.channels, rate, seconds);
-      const buffer = new AudioBuffer({ length: to, numberOfChannels: 2, sampleRate: rate });
+    const bar = barOf(this.track);
+    const seconds = line.loop * bar;
+    const origin = line.loop ? firstBar(this.track, line) * bar : Math.max(0, line.from - EDGE);
+    const key = [line.from, line.to, origin, seconds].join();
+    if (sound.cut?.key !== key) {
+      let channels = trimmed(sound.channels, rate, { from: line.from, to: line.to || Infinity, origin });
+      let loop = null;
+      if (line.loop) {
+        const { from, to, channels: looped } = makeLoop(channels, rate, seconds);
+        channels = looped;
+        loop = { from, to, seconds };
+      }
+      const buffer = new AudioBuffer({ length: channels[0].length, numberOfChannels: 2, sampleRate: rate });
       channels.forEach((x, c) => buffer.copyToChannel(x, c));
-      sound.loop = { seconds, from, to, channels, buffer };
+      sound.cut = { key, origin, channels, buffer, loop };
     }
-    return { buffer: sound.loop.buffer, channels: sound.loop.channels, loop: sound.loop };
+    return sound.cut;
   }
 
   /** На якій секунді музики лінію треба обірвати. */
@@ -185,9 +199,9 @@ export class Studio {
     const cut = this.#cut(line);
     if (!cut) return;
     const { ctx, node } = this.engine;
-    const { buffer, loop } = cut;
+    const { buffer, loop, origin } = cut;
     const now = ctx.currentTime + 0.01;
-    const at = this.zero + lineStart(line) - this.from;
+    const at = this.zero + lineStart(line) + origin - this.from;
     const skip = Math.max(0, now - at);
     if (!loop && skip >= buffer.duration) return;
     const source = new AudioBufferSourceNode(ctx, { buffer, ...(loop ? { loop: true, loopStart: loop.from / buffer.sampleRate, loopEnd: loop.to / buffer.sampleRate } : {}) });
@@ -318,7 +332,7 @@ export class Studio {
       this.error = 'Запис зупинено ще до початку, тож лінії немає.';
       return window.desktop.recordings.trash(name, track.folder);
     }
-    const line = { id: `line-${Date.now().toString(36)}`, file: name, seconds, level: 70, mute: false, loop: 0, ...rest };
+    const line = { id: `line-${Date.now().toString(36)}`, file: name, seconds, from: 0, to: 0, level: 70, mute: false, loop: 0, ...rest };
     track.lines.push(line);
     store.editTrack({});
     await this.#load();
@@ -369,8 +383,8 @@ export class Studio {
       await this.#load();
       const bars = mixBars(track);
       const lines = track.lines.filter((l) => !l.mute && this.sounds.get(l.id)?.buffer).map((l) => {
-        const { channels: [left, right], loop } = this.#cut(l);
-        return { left, right, start: lineStart(l), gain: levelGain(l.level), end: this.#endOf(l, bars), loop: loop && { from: loop.from, to: loop.to, seconds: loop.seconds } };
+        const { channels: [left, right], loop, origin } = this.#cut(l);
+        return { left, right, start: lineStart(l) + origin, gain: levelGain(l.level), end: this.#endOf(l, bars), loop: loop && { from: loop.from, to: loop.to, seconds: loop.seconds } };
       });
       const { sampleRate: rate } = engine.ctx;
       const sound = await compute('mix', { plan: planOf(track), kit: track.drums.kit, bars, barSeconds: barOf(track), lines, rate });

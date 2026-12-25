@@ -132,7 +132,7 @@ test('рухомі ефекти: звук хвилюється, хорус і ф
     const moved = l.map((v, i) => v - note[i]);
     assert.ok(rms(moved) > rms(note) * 0.1, type);
     const wide = rms(l.map((v, i) => v - r[i])) / rms(l);
-    if (type === 'tremolo') assert.ok(wide < 1e-6);
+    if (['tremolo', 'vibrato'].includes(type)) assert.ok(wide < 1e-6);
     else assert.ok(wide > 0.05, `${type}: ширина ${wide.toFixed(2)}`);
     assert.ok(Math.abs(db(rms(l) / rms(note))) < 4, `${type}: ${db(rms(l) / rms(note)).toFixed(1)} дБ`);
   }

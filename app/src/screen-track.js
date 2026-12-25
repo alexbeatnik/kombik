@@ -2,11 +2,14 @@
 
 import { DRUMS, KITS, RHYTHMS, rhythmOf } from './rhythms.js';
 import { store } from './store.js';
-import { barOf, cycleOf, ENDS, EVERY, isEndless, LEAD, lineStart, planOf, tapTempo, TEMPO, toggleHit, trackBars, wholeBars } from './tracks.js';
-import { choice, clock, h, icon, picker } from './ui.js';
+import { trimmer } from './trimmer.js';
+import { barOf, cycleOf, ENDS, EVERY, firstBar, isEndless, LEAD, lineStart, planOf, tapTempo, TEMPO, toggleHit, trackBars, wholeBars } from './tracks.js';
+import { choice, clock, exact, h, icon, picker } from './ui.js';
+import { paintWave } from './wave.js';
 
 const FEWEST = 8; // скільки тактів видно в короткому треку
 const NUDGE = 10; // мс за одне натискання
+const STICKY = 8; // пікселів: ближче до риски край прилипає сам
 /** 1 такт, 2 такти, 5 тактів, 21 такт */
 const inBars = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'такт' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'такти' : 'тактів'}`;
 
@@ -124,8 +127,10 @@ export function trackScreen(engine, go, studio) {
   const lanes = h('div', { class: 'lanes' });
   const empty = h('div', { class: 'empty' }, h('strong', {}, 'Ліній ще немає'), h('p', { class: 'muted' }, 'Вибери ритм, знайди звук на екрані «Звук» і натисни внизу «Записати лінію». Палички відлічать один такт, і починай грати. Потім запиши поверх другу лінію, наприклад соло.'));
   const head = h('div', { class: 'playhead', hidden: true });
-  const timeline = h('div', { class: 'timeline' }, lanes, head);
+  const timeline = h('div', { class: 'timeline', onkeydown: (e) => e.key === 'Escape' && cutting && startCut(null) }, lanes, head);
   let laneKey = '';
+  let cutting = null; // id лінії, яку зараз обрізають
+  const cutHint = h('p', { class: 'muted cut-hint' });
   let views = [];
 
   function lane(line) {
@@ -135,20 +140,48 @@ export function trackScreen(engine, go, studio) {
     const nudge = (sign, text, label) => h('button', { type: 'button', class: 'nudge', 'aria-label': `${label}: «${line.title}»`, title: label, onclick: () => studio.editLine(line.id, { shift: line.shift + sign * NUDGE }) }, text);
     const loop = h('button', { type: 'button', class: 'loop', title: 'Грати по колу такт у такт із барабанами', onclick: () => studio.toggleLoop(line.id) }, icon('loop'), 'Зациклити');
     const turns = picker(`Скільки тактів крутити: «${line.title}»`, (n) => studio.editLine(line.id, { loop: Number(n) }));
+    const cut = h('button', { type: 'button', class: 'cut', 'aria-label': `Обрізати лінію «${line.title}»`, title: 'Обрізати початок або кінець', onclick: () => startCut(line.id) }, icon('cut'), h('span', {}, 'Обрізати'));
+    const done = h('button', { type: 'button', class: 'primary', onclick: () => startCut(null) }, 'Готово');
+    const whole = h('button', { type: 'button', onclick: () => studio.cut(line.id, 0, line.seconds) }, 'Повернути цілу');
+    const plainRow = h('div', { class: 'lane-loop' }, loop, turns.element, cut);
+    const cutRow = h('div', { class: 'lane-loop' }, done, whole);
     const canvas = h('canvas', { width: 1400, height: 120, 'aria-hidden': 'true' });
+    /** Край липне до найближчої долі: обрізати рівно в такт просто. */
+    const snap = (second, perPixel) => {
+      const beat = barOf(studio.track) / rhythmOf(studio.track.drums.rhythm).beats;
+      const at = lineStart(line) + second;
+      const near = Math.round(at / beat) * beat;
+      return Math.abs(near - at) < STICKY * perPixel ? near - lineStart(line) : second;
+    };
+    const edges = trimmer({
+      title: line.title, snap,
+      onmove: (from, to) => (draw(canvas, { ...line, from, to }, studio.sounds.get(line.id), seen, true), sayCut(from, to, line)),
+      ondone: (from, to) => studio.cut(line.id, from, to),
+    });
+    let seen = 1;
     const note = h('span', { class: 'lane-note' });
     const element = h(
       'div', { class: 'lane' },
       h('div', { class: 'lane-side' },
         h('div', { class: 'lane-top' }, h('strong', { title: line.title }, line.title), mute, h('button', { type: 'button', class: 'round quiet', 'aria-label': `Викинути лінію «${line.title}»`, title: 'У кошик', onclick: () => studio.removeLine(line.id) }, icon('trash'))),
         h('div', { class: 'lane-knobs' }, level, h('span', { class: 'shift', title: 'Якщо лінія запізнюється за барабанами, посунь її раніше. Наступні стануть так само.' }, nudge(-1, '‹', 'Раніше'), shift, nudge(1, '›', 'Пізніше'))),
-        h('div', { class: 'lane-loop' }, loop, turns.element),
+        plainRow, cutRow,
       ),
-      h('div', { class: 'lane-wave' }, canvas, note),
+      h('div', { class: 'lane-wave' }, canvas, edges.element, note),
     );
     return {
       element,
+      focusCut: (open) => (open ? edges.element.querySelector('.grip') : cut).focus(),
       refresh(shown) {
+        const open = cutting === line.id;
+        seen = shown;
+        element.classList.toggle('is-cutting', open);
+        plainRow.hidden = open;
+        cutRow.hidden = edges.element.hidden = !open;
+        whole.disabled = !line.from && !line.to;
+        cut.disabled = studio.mode === 'line' || !studio.sounds.get(line.id)?.buffer;
+        cut.classList.toggle('is-small', line.loop > 0);
+        if (open) (edges.set({ from: line.from, to: line.to || line.seconds, seconds: line.seconds, offset: lineStart(line), span: shown }), sayCut(line.from, line.to || line.seconds, line));
         element.classList.toggle('is-mute', line.mute);
         mute.replaceChildren(icon(line.mute ? 'mute' : 'sound'));
         mute.setAttribute('aria-label', `${line.mute ? 'Увімкнути' : 'Вимкнути'} лінію «${line.title}»`);
@@ -162,58 +195,72 @@ export function trackScreen(engine, go, studio) {
         shift.textContent = `${line.shift > 0 ? '+' : ''}${String(line.shift).replace('-', '−')} мс`;
         const sound = studio.sounds.get(line.id);
         note.textContent = sound?.missing ? 'Файл лінії зник із теки трека' : sound ? '' : 'Завантажую…';
-        draw(canvas, line, sound, shown);
+        draw(canvas, line, sound, shown, open);
       },
     };
   }
-  function draw(canvas, line, sound, shown) {
+  /** whole — показати весь запис, а відрізане лише блідо. */
+  function draw(canvas, line, sound, shown, whole) {
     const g = canvas.getContext('2d');
     g.clearRect(0, 0, canvas.width, canvas.height);
     if (!sound?.peaks) return;
-    const scale = canvas.width / shown;
-    const colour = getComputedStyle(canvas).color;
-    const top = Math.max(0.25, ...sound.peaks);
-    const { duration } = sound.buffer;
-    /** Намалювати шматок запису від a до b секунд, починаючи з секунди at. */
+    const { peaks, buffer: { duration: seconds } } = sound;
+    const [from, to] = [line.from, line.to || seconds];
+    /** Шматок файлу від a до b секунд, що починається на секунді at; відрізане пропускаємо. */
     const paint = (at, a, b) => {
-      for (let x = Math.ceil((at * scale) / 4) * 4; x < Math.min(canvas.width, (at + b - a) * scale); x += 4) {
-        const second = a + x / scale - at;
-        const [i, k] = [second, second + 4 / scale].map((v) => Math.floor((v / duration) * sound.peaks.length));
-        let peak = 0;
-        for (let n = i; n <= k; n++) peak = Math.max(peak, sound.peaks[n] ?? 0);
-        const height = Math.max(2, (peak / top) ** 0.8 * canvas.height * 0.94);
-        g.fillRect(x, (canvas.height - height) / 2, 2.6, height);
-      }
+      const [first, last] = [Math.max(a, from), Math.min(b, to)];
+      if (last > first) paintWave(canvas, { peaks, seconds, span: shown, at: at + first - a, a: first, b: last });
     };
-    g.fillStyle = colour;
-    if (!line.loop) return paint(lineStart(line), 0, duration);
+    if (whole) {
+      g.globalAlpha = 0.2;
+      paintWave(canvas, { peaks, seconds, span: shown, at: lineStart(line) });
+      g.globalAlpha = 1;
+      g.clearRect(((lineStart(line) + from) / shown) * canvas.width, 0, ((to - from) / shown) * canvas.width, canvas.height);
+    }
+    if (whole || !line.loop) return paint(lineStart(line), 0, seconds);
     // Перше коло яскраве, повтори блідіші.
     const turn = line.loop * barOf(studio.track);
-    const from = lineStart(line) + LEAD;
-    for (let at = from; at < shown; at += turn) {
-      g.globalAlpha = at === from ? 1 : 0.45;
-      paint(at, LEAD, LEAD + turn);
-      if (at > from) (g.globalAlpha = 1), g.fillRect(at * scale - 1, 0, 2, canvas.height);
+    const start = LEAD + firstBar(studio.track, line) * barOf(studio.track);
+    const first = lineStart(line) + start;
+    for (let at = first; at < shown; at += turn) {
+      g.globalAlpha = at === first ? 1 : 0.45;
+      paint(at, start, start + turn);
+      if (at > first) (g.globalAlpha = 1), g.fillRect((at / shown) * canvas.width - 1, 0, 2, canvas.height);
     }
     g.globalAlpha = 1;
+  }
+
+  function startCut(id) {
+    const line = id ?? cutting;
+    cutting = id;
+    refresh();
+    views[studio.track.lines.findIndex((l) => l.id === line)]?.focusCut(Boolean(id));
+  }
+  function sayCut(from, to, line) {
+    cutHint.textContent = `Тягни краї хвилі. Біля доль такту вони прилипають самі. Лишиться ${exact(to - from)} із ${exact(line.seconds)}. Файл цілий, тож відрізане завжди можна повернути.`;
   }
 
   const live = h('div', { class: 'lane is-live' }, h('div', { class: 'lane-side' }, h('strong', {}, 'Нова лінія')), h('div', { class: 'lane-wave' }, h('span', { class: 'live-bar' })));
 
   // ——— Разом ———
-  /** Скільки секунд музики видно. */
+  /** Щонайменше тактів на екрані: поки ріжуть, лінію показуємо якомога більшою. */
+  const least = () => (cutting ? 1 : FEWEST);
+  /** Скільки тактів видно. */
   function shownBars() {
     const { track } = studio;
+    // Поки ріжуть, має бути видно й відрізане.
+    const open = track.lines.find((l) => l.id === cutting);
+    const whole = open ? Math.ceil((lineStart(open) + open.seconds) / barOf(track)) : 0;
     if (studio.mode === 'line') return Math.max(FEWEST, trackBars(track) + 1, Math.ceil((studio.position ?? 0) / barOf(track)) + 1);
-    if (!isEndless(track)) return Math.max(FEWEST, trackBars(track) + (track.bars ? 0 : 1));
-    const { start, bars } = cycleOf(track, FEWEST);
-    return start + bars;
+    if (!isEndless(track)) return Math.max(least(), whole, trackBars(track) + (track.bars ? 0 : 1));
+    const { start, bars } = cycleOf(track, least());
+    return Math.max(whole, start + bars);
   }
   /** Де на екрані теперішня мить: нескінченний трек бігає по колу. */
   function headAt(at) {
     if (studio.mode !== 'track' || !isEndless(studio.track)) return at;
     const bar = barOf(studio.track);
-    const { start, bars } = cycleOf(studio.track, FEWEST);
+    const { start, bars } = cycleOf(studio.track, least());
     return at < start * bar ? at : start * bar + ((at - start * bar) % (bars * bar));
   }
 
@@ -252,6 +299,8 @@ export function trackScreen(engine, go, studio) {
     drawGrid();
     if (!mode) grid.querySelectorAll('.is-now').forEach((c) => c.classList.remove('is-now'));
 
+    if (mode === 'line' || !lines.some((l) => l.id === cutting)) cutting = null;
+    cutHint.hidden = !cutting;
     empty.hidden = lines.length > 0 || mode === 'line';
     timeline.hidden = !empty.hidden;
     lineTools.hidden = !lines.length;
@@ -311,7 +360,7 @@ export function trackScreen(engine, go, studio) {
     h('div', { class: 'page-head' }, h('div', { class: 'track-title' }, name, others.element), actions, sure),
     message, machine,
     h('div', { class: 'lines-head' }, h('h2', {}, 'Лінії гітари'), lineTools),
-    empty, timeline,
+    cutHint, empty, timeline,
   );
 
   refresh();

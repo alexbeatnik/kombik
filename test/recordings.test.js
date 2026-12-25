@@ -75,3 +75,54 @@ test('два записи за одну секунду не затирають �
     await assert.rejects(async () => (await list.start('а', RATE), await list.start('б', RATE)));
     await list.stop();
   }));
+
+test('обрізаний запис: окремий файл, семпл у семпл, а цілий лишається', () =>
+  inFolder(async (folder) => {
+    const list = new Recordings(folder);
+    const [l, r] = [sine(220, 3), sine(330, 3)];
+    const name = await list.start('Панк', RATE);
+    await list.add(stereo(l, r));
+    await list.stop();
+    const before = await readFile(path.join(folder, name));
+    const made = await list.trim(name, 0.5, 2);
+    assert.match(made.name, /^Панк обрізано \d{4}-/);
+    assert.equal(made.seconds, 1.5);
+    const bytes = await readFile(path.join(folder, made.name));
+    const [cut, whole] = [read(bytes, 1), read(before, 1)];
+    for (const i of [480, 20000, 70000]) assert.equal(cut[i], whole[i + RATE / 2]);
+    assert.ok(Math.abs(cut[0]) < 1e-6 && Math.abs(cut.at(-1)) < 0.001, 'краї не клацають');
+    assert.deepEqual(await readFile(path.join(folder, name)), before, 'цілий запис не змінився');
+    // Обрізати обрізане: слово не повторюється.
+    assert.match((await list.trim(made.name, 0, 1)).name, /^Панк обрізано \d{4}-/);
+    assert.equal((await list.list()).length, 3);
+  }));
+
+test('обрізання: чужий файл, порожній шматок і чужа папка — відмова без сліду', () =>
+  inFolder(async (folder) => {
+    const list = new Recordings(folder);
+    const name = await list.start('Рок', RATE);
+    await list.add(stereo(sine(220, 1), sine(220, 1)));
+    await list.stop();
+    const bytes = await readFile(path.join(folder, name));
+    bytes.writeUInt16LE(16, 34); // наче записано в іншій програмі
+    await writeFile(path.join(folder, 'інший.wav'), bytes);
+    assert.equal(await list.peaks('інший.wav', 100), null);
+    await assert.rejects(list.trim('інший.wav', 0, 0.5));
+    await assert.rejects(list.trim(name, 0.5, 0.5));
+    await assert.rejects(list.trim('../a.wav', 0, 1));
+    await assert.rejects(list.trim(name, NaN, 1));
+    assert.equal((await list.list()).length, 2);
+  }));
+
+test('малюнок запису: гучне там, де грали', () =>
+  inFolder(async (folder) => {
+    const list = new Recordings(folder);
+    const name = await list.start('Рок', RATE);
+    const x = sine(220, 2, 0.6);
+    x.fill(0, RATE);
+    await list.add(stereo(x, x));
+    await list.stop();
+    const { seconds, peaks } = await list.peaks(name, 100);
+    assert.equal(seconds, 2);
+    assert.ok(peaks.slice(0, 49).every((v) => Math.abs(v - 0.6) < 0.01) && peaks.slice(51).every((v) => v === 0));
+  }));
